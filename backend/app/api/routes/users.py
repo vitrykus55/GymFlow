@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
@@ -9,8 +9,10 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.enums import MembershipStatus
 from app.models.membership import Membership
+from app.models.payment import Payment
 from app.models.user import User
 from app.schemas.memberships import CurrentMembershipResponse, UserMembershipResponse
+from app.schemas.payments import PaymentHistoryItem, PaymentHistoryResponse
 from app.schemas.users import UpdateUserProfileRequest, UserProfileResponse
 from app.services.auth import EmailAlreadyRegisteredError
 from app.services.memberships import has_active_coach_membership
@@ -56,6 +58,28 @@ def get_current_user_membership(
         has_active_coach_membership=has_active_coach_membership(
             db, user_id=current_user.id, now=now
         ),
+    )
+
+
+@router.get("/me/payments", response_model=PaymentHistoryResponse)
+def get_current_user_payments(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+) -> PaymentHistoryResponse:
+    payments = db.scalars(
+        select(Payment)
+        .where(Payment.user_id == current_user.id)
+        .order_by(Payment.created_at.desc(), Payment.id.desc())
+        .offset(offset)
+        .limit(limit + 1)
+    ).all()
+    return PaymentHistoryResponse(
+        items=[PaymentHistoryItem.model_validate(payment) for payment in payments[:limit]],
+        limit=limit,
+        offset=offset,
+        has_more=len(payments) > limit,
     )
 
 
