@@ -17,6 +17,10 @@ class MembershipNotFoundError(LookupError):
     """Raised when a membership required by trusted application logic is absent."""
 
 
+class ActiveCoachMembershipError(MembershipLifecycleError):
+    """Raised when a new Coach entitlement would conflict with an existing one."""
+
+
 def create_membership(
     db: Session,
     *,
@@ -76,14 +80,17 @@ def activate_coach_membership_in_transaction(
     starts_at: datetime,
     expires_at: datetime,
     pending_membership: Membership | None = None,
+    reuse_active: bool = True,
+    now: datetime | None = None,
 ) -> Membership:
     """Activate Coach access and flush its changes. The caller owns commit and rollback.
 
     A supplied pending membership must be tracked by the caller's session. The caller
-    provides the entitlement interval.
+    provides the entitlement interval. Set reuse_active=False when the operation requires
+    a new entitlement, such as a purchase.
     """
     starts_at, expires_at = _validated_interval(starts_at, expires_at)
-    user = db.get(User, user_id)
+    user = db.get(User, user_id, with_for_update=True)
     if user is None:
         raise MembershipNotFoundError("User does not exist.")
 
@@ -93,11 +100,11 @@ def activate_coach_membership_in_transaction(
             MembershipType.code == COACH_MEMBERSHIP_CODE,
             MembershipType.is_active.is_(True),
         )
-        .with_for_update()
+        .with_for_update(read=True)
     )
     if coach_type is None:
         raise MembershipNotFoundError("Active Coach Membership type does not exist.")
-    now = datetime.now(UTC)
+    current_time = _to_utc(now) if now is not None else datetime.now(UTC)
 
     membership_scope = (
         select(Membership)
@@ -108,13 +115,13 @@ def activate_coach_membership_in_transaction(
         )
         .with_for_update()
     )
-    active_membership = db.scalar(
-        membership_scope.where(
-            Membership.starts_at <= now,
-            Membership.expires_at > now,
-        )
-    )
+    unexpired = membership_scope.where(Membership.expires_at > current_time)
+    if reuse_active:
+        unexpired = unexpired.where(Membership.starts_at <= current_time)
+    active_membership = db.scalar(unexpired)
     if active_membership is not None:
+        if not reuse_active:
+            raise ActiveCoachMembershipError("An active Coach Membership already exists.")
         if user.role is not UserRole.COACH:
             user.role = UserRole.COACH
             db.flush()
@@ -123,10 +130,12 @@ def activate_coach_membership_in_transaction(
     if pending_membership is not None:
         _validate_pending_membership(pending_membership, user_id=user_id, coach_type=coach_type)
 
-    expired_memberships = list(db.scalars(membership_scope.where(Membership.expires_at <= now)))
+    expired_memberships = list(
+        db.scalars(membership_scope.where(Membership.expires_at <= current_time))
+    )
     for membership in expired_memberships:
         membership.status = MembershipStatus.EXPIRED
-        membership.updated_at = now
+        membership.updated_at = current_time
     if expired_memberships:
         # Release the partial unique-index entry before staging another active row.
         db.flush()
@@ -136,7 +145,7 @@ def activate_coach_membership_in_transaction(
         membership.status = MembershipStatus.ACTIVE
         membership.starts_at = starts_at
         membership.expires_at = expires_at
-        membership.updated_at = now
+        membership.updated_at = current_time
     else:
         membership = Membership(
             user_id=user_id,

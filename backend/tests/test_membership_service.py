@@ -47,7 +47,9 @@ class InMemoryMembershipLifecycleSession:
         self.rollback_calls = 0
         self.fail_commit = False
 
-    def get(self, model: type[Any], entity_id: int) -> User | Membership | None:
+    def get(
+        self, model: type[Any], entity_id: int, *, with_for_update: bool = False
+    ) -> User | Membership | None:
         if model is User:
             return self.user if entity_id == self.user.id else None
         if model is Membership:
