@@ -156,10 +156,9 @@ because the membership check fails.
 
 ### Membership types
 
-`membership_types` stores available products. Each type has a stable `code`; the Coach product is
-always identified by `coach`, never by its display name. The migration seeds this type with no price
-or duration because neither has been defined. Those fields remain nullable until a product decision
-is made. Inactive types are retained for history but excluded from the public catalog.
+`membership_types` stores available products. Each type has a stable `code`. The Coach plan uses
+the code `coach` and costs 3.00 USD for 30 days. The public catalog lists active types only.
+Inactive types are retained for history.
 
 ### User memberships and lifecycle
 
@@ -202,8 +201,9 @@ the membership domain to a provider today.
     "code": "coach",
     "name": "Coach Membership",
     "description": "Grants access to Coach functionality while active.",
-    "duration_days": null,
-    "price": null,
+    "duration_days": 30,
+    "price": "3.00",
+    "currency": "USD",
     "max_entries": null
   }
 ]
@@ -225,8 +225,9 @@ Coach entitlement:
       "code": "coach",
       "name": "Coach Membership",
       "description": "Grants access to Coach functionality while active.",
-      "duration_days": null,
-      "price": null,
+      "duration_days": 30,
+      "price": "3.00",
+      "currency": "USD",
       "max_entries": null
     }
   },

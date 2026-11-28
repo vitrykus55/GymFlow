@@ -83,6 +83,7 @@ class InMemoryMembershipSession:
             description=None,
             duration_days=None,
             price=None,
+            currency="PLN",
             max_entries=None,
             is_active=is_active,
         )
@@ -162,6 +163,7 @@ def test_list_membership_types_returns_only_active_types(
             "description": None,
             "duration_days": None,
             "price": None,
+            "currency": "PLN",
             "max_entries": None,
         }
     ]
@@ -184,6 +186,7 @@ def test_get_current_membership_returns_authenticated_users_membership(
     body = response.json()
     assert body["membership"]["id"] == 1
     assert body["membership"]["membership_type"]["code"] == "coach"
+    assert body["membership"]["membership_type"]["currency"] == "PLN"
     assert body["membership"]["status"] == "active"
     assert body["has_active_coach_membership"] is True
 
