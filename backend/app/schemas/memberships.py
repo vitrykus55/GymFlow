@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import MembershipStatus
 
@@ -15,6 +15,7 @@ class MembershipTypeResponse(BaseModel):
     description: str | None
     duration_days: int | None
     price: Decimal | None
+    currency: str = Field(min_length=3, max_length=3)
     max_entries: int | None
 
 
