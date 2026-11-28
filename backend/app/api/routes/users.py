@@ -12,7 +12,7 @@ from app.models.membership import Membership
 from app.models.payment import Payment
 from app.models.user import User
 from app.schemas.memberships import CurrentMembershipResponse, UserMembershipResponse
-from app.schemas.payments import PaymentHistoryItem, PaymentHistoryResponse
+from app.schemas.payments import PaymentErrorResponse, PaymentHistoryItem, PaymentHistoryResponse
 from app.schemas.users import UpdateUserProfileRequest, UserProfileResponse
 from app.services.auth import EmailAlreadyRegisteredError
 from app.services.memberships import has_active_coach_membership
@@ -61,13 +61,32 @@ def get_current_user_membership(
     )
 
 
-@router.get("/me/payments", response_model=PaymentHistoryResponse)
+@router.get(
+    "/me/payments",
+    response_model=PaymentHistoryResponse,
+    responses={
+        status.HTTP_401_UNAUTHORIZED: {
+            "model": PaymentErrorResponse,
+            "description": "A valid Bearer access token is required.",
+        }
+    },
+)
 def get_current_user_payments(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
-    limit: Annotated[int, Query(ge=1, le=100)] = 20,
-    offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    limit: Annotated[
+        int, Query(ge=1, le=100, description="Maximum number of items to return.")
+    ] = 20,
+    offset: Annotated[
+        int, Query(ge=0, le=2_147_483_647, description="Number of items to skip.")
+    ] = 0,
 ) -> PaymentHistoryResponse:
+    """List the authenticated user's payments, newest first, with descending ID for ties.
+
+    The response echoes limit and offset. When has_more is true, add limit to offset
+    for the next page. An empty page has an empty items list. Older payment rows may
+    have a null membership_id or paid_at.
+    """
     payments = db.scalars(
         select(Payment)
         .where(Payment.user_id == current_user.id)

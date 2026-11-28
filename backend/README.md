@@ -149,10 +149,9 @@ Phone numbers are backend-validated with `phonenumbers` during both registration
 
 ## Coach memberships
 
-Coach access is an entitlement, not a profile field. A user receives the `coach` role only through
-trusted membership lifecycle logic, and every Coach-only operation must also require an active Coach
-Membership. The role remains in historical records after expiry or cancellation; access is revoked
-because the membership check fails.
+Coach access requires both the `coach` role and a currently valid Coach Membership. A successful
+purchase grants both. When the entitlement expires or is cancelled, the user keeps the `coach` role
+and loses access.
 
 ### Membership types
 
@@ -180,15 +179,51 @@ Trusted application code in `app.services.memberships` provides these operations
 No scheduler is part of this backend. A future worker can call `expire_memberships(...)` regularly to
 keep statuses current, but authorization remains correct without it.
 
-### Future payment integration
+### Simulated Coach purchases
 
-Payment processing is **not implemented**. There are no checkout, payment-confirmation, webhook, or
-public membership-activation endpoints. A future trusted payment handler must verify payment
-independently, derive the entitlement interval from approved product rules, then call
-`activate_coach_membership(db, user_id=..., starts_at=..., expires_at=...)` inside the backend. It
-may first create a pending record with `create_membership(...)` and pass it as `pending_membership`.
-Provider transaction or idempotency identifiers can be added at that boundary later without coupling
-the membership domain to a provider today.
+1. Load `GET /api/v1/membership-types` and find the plan whose code is `coach`.
+2. With a Bearer access token, send `POST /api/v1/memberships/coach/purchase` with an empty body
+   and a new UUID in the `Idempotency-Key` header.
+3. On a retry of the same purchase, send the same UUID. A new purchase returns `201 Created`.
+   A replay returns `200 OK` with the original payment and membership dates, even after expiry or
+   a plan change.
+4. Read `GET /api/v1/auth/me` for the current role and `GET /api/v1/users/me/membership`
+   for current Coach entitlement.
+
+```http
+POST /api/v1/memberships/coach/purchase HTTP/1.1
+Host: localhost:8000
+Authorization: Bearer <access_token>
+Idempotency-Key: 334551a2-0236-448b-8b91-f7df9fa06727
+Content-Length: 0
+```
+
+The server derives purchase details from the active Coach plan. The receipt includes the payment
+and linked membership IDs, the amount as a JSON string, currency, payment method and status, and
+UTC payment and membership timestamps. `method=simulated` and `status=paid` indicate a successful
+simulation. No money is collected.
+
+A new key during an active period returns `409 Conflict` with
+`{"detail":"An active Coach Membership already exists."}`. An unavailable plan returns
+`{"detail":"Coach Membership plan is unavailable."}` with the same status. Missing or invalid
+authentication returns `401`. A missing or malformed UUID returns `422`.
+
+At exactly `expires_at`, Coach access ends and the membership endpoint reports `expired` for an
+elapsed record stored as `active`. The user keeps the `coach` role. A fresh UUID starts a new period
+when the plan is available. Replaying the previous UUID returns its old receipt.
+
+### Payment history
+
+`GET /api/v1/users/me/payments` uses the Bearer token to select the caller's own payments. Results
+sort by creation time descending, then by ID descending. The default `limit` is 20, with a range
+of 1 to 100. The default `offset` is 0, with a range of 0 to 2,147,483,647.
+
+Each page returns `items`, `limit`, `offset`, and `has_more`. When `has_more` is true, request the
+next page using `offset + limit`. A page with no matching records returns an empty `items` list.
+Older records can have a null `membership_id` or `paid_at`.
+
+For example, `GET /api/v1/users/me/payments?limit=20&offset=0` loads the first page.
+Swagger UI at `/docs` shows the header and response examples.
 
 ### Public membership API
 
@@ -236,8 +271,8 @@ Coach entitlement:
 ```
 
 For users without membership, the response is
-`{"membership": null, "has_active_coach_membership": false}`. There is deliberately no public
-`POST` endpoint for activation, cancellation, membership status updates, or type management.
+`{"membership": null, "has_active_coach_membership": false}`. The latest membership record and
+the current Coach entitlement flag are evaluated independently.
 
 ### Coach authorization
 
@@ -255,7 +290,10 @@ python -m pytest
 python -m ruff check app tests
 ```
 
-The optional PostgreSQL integration tests check connectivity and exercise real client registration and authenticated profile updates. They write unique test users and remove them afterward. They require a dedicated, already-migrated test database. Set `TEST_DATABASE_URL` in the PowerShell session, then from the repository root run the tests in the development Backend container:
+The PostgreSQL integration tests cover client registration, profile updates, the Coach Membership
+lifecycle, and simulated purchases, including concurrent requests and rollback. Tests create and
+clean up their own records. Set `TEST_DATABASE_URL` to a dedicated, already-migrated test database.
+Then run the tests in the development Backend container from the repository root:
 
 ```powershell
 $env:TEST_DATABASE_URL = "postgresql+psycopg://USER:PASSWORD@TEST_HOST/TEST_DATABASE?sslmode=require"
