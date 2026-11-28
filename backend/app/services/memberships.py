@@ -51,13 +51,38 @@ def activate_coach_membership(
     expires_at: datetime,
     pending_membership: Membership | None = None,
 ) -> Membership:
-    """Activate Coach access after a trusted caller has verified payment externally.
+    """Activate Coach access and commit the session for existing callers."""
+    try:
+        membership = activate_coach_membership_in_transaction(
+            db,
+            user_id=user_id,
+            starts_at=starts_at,
+            expires_at=expires_at,
+            pending_membership=pending_membership,
+        )
+    except (MembershipLifecycleError, MembershipNotFoundError):
+        raise
+    except Exception:
+        db.rollback()
+        raise
+    _commit_or_rollback(db)
+    return membership
 
-    The caller supplies the entitlement interval. This intentionally has no payment-provider
-    coupling and is not exposed through an API route.
+
+def activate_coach_membership_in_transaction(
+    db: Session,
+    *,
+    user_id: int,
+    starts_at: datetime,
+    expires_at: datetime,
+    pending_membership: Membership | None = None,
+) -> Membership:
+    """Activate Coach access and flush its changes. The caller owns commit and rollback.
+
+    A supplied pending membership must be tracked by the caller's session. The caller
+    provides the entitlement interval.
     """
     starts_at, expires_at = _validated_interval(starts_at, expires_at)
-    now = datetime.now(UTC)
     user = db.get(User, user_id)
     if user is None:
         raise MembershipNotFoundError("User does not exist.")
@@ -72,48 +97,46 @@ def activate_coach_membership(
     )
     if coach_type is None:
         raise MembershipNotFoundError("Active Coach Membership type does not exist.")
+    now = datetime.now(UTC)
 
-    expired_memberships = db.scalars(
+    membership_scope = (
         select(Membership)
         .where(
             Membership.user_id == user_id,
             Membership.membership_type_id == coach_type.id,
             Membership.status == MembershipStatus.ACTIVE,
-            Membership.expires_at <= now,
         )
         .with_for_update()
     )
-    for membership in expired_memberships:
-        membership.status = MembershipStatus.EXPIRED
-        membership.updated_at = now
-
     active_membership = db.scalar(
-        select(Membership)
-        .where(
-            Membership.user_id == user_id,
-            Membership.membership_type_id == coach_type.id,
-            Membership.status == MembershipStatus.ACTIVE,
+        membership_scope.where(
             Membership.starts_at <= now,
             Membership.expires_at > now,
         )
-        .with_for_update()
     )
     if active_membership is not None:
         if user.role is not UserRole.COACH:
             user.role = UserRole.COACH
-        _commit_or_rollback(db)
+            db.flush()
         return active_membership
 
     if pending_membership is not None:
-        _activate_pending_membership(
-            pending_membership,
-            user_id=user_id,
-            coach_type=coach_type,
-            starts_at=starts_at,
-            expires_at=expires_at,
-            updated_at=now,
-        )
+        _validate_pending_membership(pending_membership, user_id=user_id, coach_type=coach_type)
+
+    expired_memberships = list(db.scalars(membership_scope.where(Membership.expires_at <= now)))
+    for membership in expired_memberships:
+        membership.status = MembershipStatus.EXPIRED
+        membership.updated_at = now
+    if expired_memberships:
+        # Release the partial unique-index entry before staging another active row.
+        db.flush()
+
+    if pending_membership is not None:
         membership = pending_membership
+        membership.status = MembershipStatus.ACTIVE
+        membership.starts_at = starts_at
+        membership.expires_at = expires_at
+        membership.updated_at = now
     else:
         membership = Membership(
             user_id=user_id,
@@ -126,7 +149,7 @@ def activate_coach_membership(
         db.add(membership)
 
     user.role = UserRole.COACH
-    _commit_or_rollback(db)
+    db.flush()
     return membership
 
 
@@ -194,14 +217,11 @@ def has_active_coach_membership(db: Session, *, user_id: int, now: datetime | No
     )
 
 
-def _activate_pending_membership(
+def _validate_pending_membership(
     membership: Membership,
     *,
     user_id: int,
     coach_type: MembershipType,
-    starts_at: datetime,
-    expires_at: datetime,
-    updated_at: datetime,
 ) -> None:
     if membership.user_id != user_id or membership.membership_type_id != coach_type.id:
         raise MembershipLifecycleError(
@@ -209,10 +229,6 @@ def _activate_pending_membership(
         )
     if membership.status is not MembershipStatus.PENDING:
         raise MembershipLifecycleError("Only pending memberships can be activated.")
-    membership.status = MembershipStatus.ACTIVE
-    membership.starts_at = starts_at
-    membership.expires_at = expires_at
-    membership.updated_at = updated_at
 
 
 def _validated_interval(starts_at: datetime, expires_at: datetime) -> tuple[datetime, datetime]:

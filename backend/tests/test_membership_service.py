@@ -73,6 +73,9 @@ class InMemoryMembershipLifecycleSession:
         membership.id = len(self.memberships) + 1
         self.memberships.append(membership)
 
+    def flush(self) -> None:
+        pass
+
     def commit(self) -> None:
         self.commit_calls += 1
         if self.fail_commit:
