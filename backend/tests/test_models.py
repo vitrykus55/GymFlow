@@ -322,7 +322,11 @@ def test_important_indexes_and_functional_email_index_are_registered() -> None:
             "ix_memberships_user_id",
             "uq_memberships_active_user_type",
         },
-        "payments": {"ix_payments_paid_at", "ix_payments_user_id"},
+        "payments": {
+            "ix_payments_paid_at",
+            "ix_payments_user_id",
+            "uq_payments_user_id_idempotency_key",
+        },
         "users": {"ix_users_role", "ux_users_email_lower"},
         "auth_refresh_tokens": {
             "ix_auth_refresh_tokens_expires_at",
