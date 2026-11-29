@@ -53,3 +53,13 @@ export function toDateInput(date: Date): string {
   const d = String(date.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
+
+/** "$3.00" from a decimal string such as "3.00" and an ISO currency code. */
+export function formatMoney(amount: string | null, currency: string): string {
+  if (amount === null) return "—";
+  try {
+    return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(Number(amount));
+  } catch {
+    return `${amount} ${currency}`;
+  }
+}

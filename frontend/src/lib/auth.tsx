@@ -41,6 +41,8 @@ type AuthContextValue = {
   authFetch: <T>(path: string, init?: RequestInit) => Promise<T>;
   /** Keeps the header/sidebar in sync after the profile changes. */
   updateUser: (patch: Partial<CurrentUser>) => void;
+  /** Reloads the signed-in user from GET /auth/me (e.g. after a purchase changes the role). */
+  refreshUser: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -176,6 +178,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setSession((s) => (s ? { ...s, user: { ...s.user, ...patch } } : s));
   }, []);
 
+  const refreshUser = useCallback(async () => {
+    if (isDemo) return;
+    const me = await authFetch<CurrentUser>("/api/v1/auth/me");
+    setSession((s) => (s ? { ...s, user: me } : s));
+  }, [authFetch, isDemo]);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       status,
@@ -187,8 +195,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       startDemo,
       authFetch,
       updateUser,
+      refreshUser,
     }),
-    [status, session, isDemo, login, register, logout, startDemo, authFetch, updateUser],
+    [status, session, isDemo, login, register, logout, startDemo, authFetch, updateUser, refreshUser],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

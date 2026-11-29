@@ -77,8 +77,10 @@ export function demoProfile(user: CurrentUser): UserProfile {
 }
 
 export function demoMembership(role: UserRole): CurrentMembership {
+  // Members start without a plan, like a freshly registered user.
+  if (role !== "coach") return { membership: null, has_active_coach_membership: false };
   const today = now();
-  const coach = role === "coach";
+  const coach = true;
   return {
     membership: {
       id: 0,
@@ -91,7 +93,8 @@ export function demoMembership(role: UserRole): CurrentMembership {
         name: coach ? "Coach Membership" : "Flow Plus",
         description: null,
         duration_days: 30,
-        price: null,
+        price: coach ? "3.00" : null,
+        currency: coach ? "USD" : "PLN",
         max_entries: null,
       },
     },
