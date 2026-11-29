@@ -41,7 +41,7 @@ const NAV: Record<UserRole, NavItem[]> = {
     { label: "Workout plan", icon: DumbbellIcon },
     { label: "Progress", icon: ChartIcon },
     { label: "Messages", icon: MessageIcon },
-    { label: "Membership", icon: CardIcon },
+    { label: "Membership", icon: CardIcon, href: "/dashboard/membership" },
     PROFILE,
   ],
   coach: [
@@ -49,7 +49,7 @@ const NAV: Record<UserRole, NavItem[]> = {
     { label: "Schedule", icon: CalendarIcon },
     { label: "Clients", icon: UsersIcon },
     { label: "Programs", icon: ClipboardIcon },
-    { label: "Memberships", icon: CardIcon },
+    { label: "Membership", icon: CardIcon, href: "/dashboard/membership" },
     { label: "Messages", icon: MessageIcon },
     PROFILE,
   ],

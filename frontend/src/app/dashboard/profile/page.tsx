@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, type FormEvent } from "react";
 
 import { CheckIcon } from "@/components/icons";
@@ -289,14 +290,33 @@ export default function ProfilePage() {
                       ? "…"
                       : membership.data?.has_active_coach_membership
                         ? "Active"
-                        : "Paused"}
+                        : (
+                            <>
+                              Paused ·{" "}
+                              <Link
+                                href="/dashboard/membership"
+                                className="underline underline-offset-2"
+                              >
+                                Renew
+                              </Link>
+                            </>
+                          )}
                   </dd>
                 </div>
               )}
             </dl>
-            <p className="mt-3 text-xs text-muted">
-              Your role comes from your membership and can&apos;t be changed here.
-            </p>
+            {role === "client" && (
+              <p className="mt-3 text-xs text-muted">
+                Want to coach? Get the Coach plan on the{" "}
+                <Link
+                  href="/dashboard/membership"
+                  className="font-semibold underline underline-offset-2"
+                >
+                  Membership
+                </Link>{" "}
+                page.
+              </p>
+            )}
           </section>
 
           <MembershipCard {...membership} />

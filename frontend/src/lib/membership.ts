@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { useAuth } from "@/lib/auth";
 import { demoMembership } from "@/lib/mock";
@@ -12,10 +12,17 @@ type MembershipState = {
   loading: boolean;
 };
 
+type MembershipHook = MembershipState & {
+  /** Fetches the membership again (e.g. after a purchase). */
+  reload: () => void;
+};
+
 /** The signed-in user's latest membership and Coach entitlement (GET /users/me/membership). */
-export function useMembership(): MembershipState {
+export function useMembership(): MembershipHook {
   const { authFetch, isDemo, user } = useAuth();
   const [state, setState] = useState<MembershipState>({ data: null, error: null, loading: true });
+  const [version, setVersion] = useState(0);
+  const reload = useCallback(() => setVersion((v) => v + 1), []);
   // Built once so the demo dates don't shift between renders.
   const [demo] = useState(() => ({
     client: demoMembership("client"),
@@ -37,12 +44,13 @@ export function useMembership(): MembershipState {
     return () => {
       cancelled = true;
     };
-  }, [authFetch, isDemo]);
+  }, [authFetch, isDemo, version]);
 
   if (isDemo) {
-    return { data: demo[user?.role ?? "client"] ?? demo.client, error: null, loading: false };
+    const data = demo[user?.role ?? "client"] ?? demo.client;
+    return { data, error: null, loading: false, reload };
   }
-  return state;
+  return { ...state, reload };
 }
 
 /**

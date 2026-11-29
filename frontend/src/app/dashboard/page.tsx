@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 import { CoachOverview } from "@/components/coach-overview";
 import { MemberOverview } from "@/components/member-overview";
 import { Banner } from "@/components/ui";
@@ -30,8 +32,11 @@ export default function OverviewPage() {
   const notice =
     isCoach && membership.data && !coachAccess ? (
       <Banner tone="warn">
-        <strong>Coach tools are paused.</strong> Your Coach Membership isn&apos;t active, so
-        coach features are hidden until it&apos;s renewed.
+        <strong>Your coach plan has ended.</strong> Coach tools are paused — you can keep training
+        as a member.{" "}
+        <Link href="/dashboard/membership" className="font-bold underline underline-offset-2">
+          Renew coach plan
+        </Link>
       </Banner>
     ) : null;
 

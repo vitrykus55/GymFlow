@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
 import { Skeleton } from "@/components/ui";
@@ -18,10 +19,12 @@ type Props = {
   data: CurrentMembership | null;
   loading: boolean;
   error: string | null;
+  /** Show the link to the membership page (hidden on that page itself). */
+  showAction?: boolean;
 };
 
 /** Dark membership card (design: "Your membership") driven by GET /users/me/membership. */
-export function MembershipCard({ data, loading, error }: Props) {
+export function MembershipCard({ data, loading, error, showAction = true }: Props) {
   const [today] = useState(now);
   const membership = data?.membership ?? null;
 
@@ -60,19 +63,19 @@ export function MembershipCard({ data, loading, error }: Props) {
         <div className="mt-3">
           <p className="text-2xl font-extrabold tracking-tight">No membership yet</p>
           <p className="mt-1 text-sm text-white/60">
-            Plans and online payments are coming soon. Ask the front desk to get started.
+            Pick a plan to unlock more of GymFlow.
           </p>
         </div>
       )}
 
-      <button
-        type="button"
-        disabled
-        title="Coming soon"
-        className="mt-5 w-full rounded-full bg-white/10 py-3 text-sm font-bold text-white/70 ring-1 ring-white/15 disabled:cursor-not-allowed"
-      >
-        {membership ? "Manage membership" : "Browse plans"} · soon
-      </button>
+      {showAction && (
+        <Link
+          href="/dashboard/membership"
+          className="mt-5 block w-full rounded-full bg-white py-3 text-center text-sm font-bold text-ink transition hover:bg-lime"
+        >
+          {membership ? "Manage membership" : "Browse plans"}
+        </Link>
+      )}
     </section>
   );
 }
