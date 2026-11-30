@@ -82,7 +82,10 @@ export default function MembershipPage() {
   }, [isDemo]);
 
   const coachPlan = plans?.find((p) => p.code === COACH_PLAN_CODE) ?? null;
-  const otherPlans = plans?.filter((p) => p.code !== COACH_PLAN_CODE) ?? [];
+  // Rows that existed before plan codes were introduced get "legacy-<id>" codes from the
+  // migration; they aren't sellable plans, so they stay hidden.
+  const otherPlans =
+    plans?.filter((p) => p.code !== COACH_PLAN_CODE && !p.code.startsWith("legacy-")) ?? [];
 
   // ---------- Payment history ----------
   const [payments, setPayments] = useState<Payment[] | null>(null);
