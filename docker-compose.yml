@@ -27,10 +27,25 @@ services:
       ENVIRONMENT: development
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-gymflow}:${POSTGRES_PASSWORD:-gymflow}@db:5432/${POSTGRES_DB:-gymflow}
       BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:3000}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-development-only-change-this-secret}
     ports:
       - "8000:8000"
     volumes:
       - ./backend:/app
+    depends_on:
+      db:
+        condition: service_healthy
+      db-init:
+        condition: service_completed_successfully
+
+  db-init:
+    build:
+      context: ./backend
+      target: dev
+    command: ["python", "-m", "app.db.init", "--seed-demo"]
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-gymflow}:${POSTGRES_PASSWORD:-gymflow}@db:5432/${POSTGRES_DB:-gymflow}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-local-development-only-change-this-secret}
     depends_on:
       db:
         condition: service_healthy

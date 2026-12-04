@@ -3,3 +3,6 @@ uvicorn[standard]>=0.32
 pydantic-settings>=2.6
 sqlalchemy>=2.0.36
 psycopg[binary]>=3.2
+email-validator>=2.2
+pwdlib[argon2]>=0.2
+PyJWT>=2.10
