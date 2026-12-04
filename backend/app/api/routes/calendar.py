@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
@@ -12,7 +13,10 @@ router = APIRouter(prefix="/calendar", tags=["calendar"])
 
 
 def session_view(session: ClassSession, user_id: int, booked_count: int) -> SessionView:
-    own_booking = next((booking for booking in session.bookings if booking.user_id == user_id), None)
+    own_booking = next(
+        (booking for booking in session.bookings if booking.user_id == user_id),
+        None,
+    )
     return SessionView(
         id=session.id,
         class_name=session.class_type.name,
@@ -32,8 +36,8 @@ def session_view(session: ClassSession, user_id: int, booked_count: int) -> Sess
 def list_sessions(
     user: CurrentUser,
     db: Database,
-    start: datetime = Query(),
-    end: datetime = Query(),
+    start: Annotated[datetime, Query()],
+    end: Annotated[datetime, Query()],
 ) -> list[SessionView]:
     if start.tzinfo is None or end.tzinfo is None or end <= start:
         raise HTTPException(status_code=422, detail="Use timezone-aware start and end dates")
@@ -60,7 +64,11 @@ def list_sessions(
     return result
 
 
-@router.post("/sessions/{session_id}/book", response_model=SessionView, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/sessions/{session_id}/book",
+    response_model=SessionView,
+    status_code=status.HTTP_201_CREATED,
+)
 def book_session(session_id: int, user: CurrentUser, db: Database) -> SessionView:
     session = db.scalar(
         select(ClassSession)
@@ -83,7 +91,11 @@ def book_session(session_id: int, user: CurrentUser, db: Database) -> SessionVie
         return session_view(session, user.id, confirmed)
 
     confirmed = sum(item.status == BookingStatus.confirmed for item in session.bookings)
-    next_status = BookingStatus.confirmed if confirmed < session.capacity else BookingStatus.waitlist
+    next_status = (
+        BookingStatus.confirmed
+        if confirmed < session.capacity
+        else BookingStatus.waitlist
+    )
     if existing:
         existing.status = next_status
         existing.cancelled_at = None

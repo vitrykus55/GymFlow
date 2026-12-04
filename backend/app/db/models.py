@@ -17,8 +17,8 @@ from sqlalchemy import (
     Numeric,
     String,
     Text,
-    func,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -26,36 +26,40 @@ from app.db.session import Base
 
 
 def db_enum(enum_type: type[enum.Enum], name: str) -> Enum:
-    return Enum(enum_type, name=name, values_callable=lambda values: [item.value for item in values])
+    return Enum(
+        enum_type,
+        name=name,
+        values_callable=lambda values: [item.value for item in values],
+    )
 
 
-class UserRole(str, enum.Enum):
+class UserRole(enum.StrEnum):
     client = "client"
     trainer = "trainer"
     admin = "admin"
 
 
-class MembershipStatus(str, enum.Enum):
+class MembershipStatus(enum.StrEnum):
     active = "active"
     expired = "expired"
     cancelled = "cancelled"
 
 
-class PaymentStatus(str, enum.Enum):
+class PaymentStatus(enum.StrEnum):
     pending = "pending"
     paid = "paid"
     failed = "failed"
     refunded = "refunded"
 
 
-class PaymentMethod(str, enum.Enum):
+class PaymentMethod(enum.StrEnum):
     card = "card"
     cash = "cash"
     transfer = "transfer"
     simulated = "simulated"
 
 
-class BookingStatus(str, enum.Enum):
+class BookingStatus(enum.StrEnum):
     confirmed = "confirmed"
     waitlist = "waitlist"
     cancelled = "cancelled"
@@ -63,7 +67,7 @@ class BookingStatus(str, enum.Enum):
     no_show = "no_show"
 
 
-class CheckInMethod(str, enum.Enum):
+class CheckInMethod(enum.StrEnum):
     qr = "qr"
     manual = "manual"
     card = "card"
@@ -111,7 +115,10 @@ class MembershipType(Base):
     __table_args__ = (
         CheckConstraint("duration_days > 0", name="ck_membership_types_duration"),
         CheckConstraint("price >= 0", name="ck_membership_types_price"),
-        CheckConstraint("max_entries IS NULL OR max_entries > 0", name="ck_membership_types_entries"),
+        CheckConstraint(
+            "max_entries IS NULL OR max_entries > 0",
+            name="ck_membership_types_entries",
+        ),
     )
 
 

@@ -41,7 +41,9 @@ def get_trainer(db: Database, trainer_id: int) -> User:
 @router.get("/trainers", response_model=list[UserView])
 def list_trainers(_: CurrentAdmin, db: Database) -> list[UserView]:
     trainers = db.scalars(
-        select(User).where(User.role == UserRole.trainer, User.is_active.is_(True)).order_by(User.last_name)
+        select(User)
+        .where(User.role == UserRole.trainer, User.is_active.is_(True))
+        .order_by(User.last_name)
     ).all()
     return [
         UserView(
@@ -70,7 +72,10 @@ def create_trainer(payload: TrainerCreate, _: CurrentAdmin, db: Database) -> Use
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="An account with this email already exists") from exc
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this email already exists",
+        ) from exc
     db.refresh(trainer)
     return UserView(
         id=trainer.id,
@@ -95,7 +100,10 @@ def create_plan(payload: PlanCreate, _: CurrentAdmin, db: Database) -> PlanView:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="A plan with this name already exists") from exc
+        raise HTTPException(
+            status_code=409,
+            detail="A plan with this name already exists",
+        ) from exc
     db.refresh(plan)
     return PlanView.model_validate(plan)
 
@@ -124,7 +132,10 @@ def create_class_type(payload: ClassTypeCreate, _: CurrentAdmin, db: Database) -
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="A class type with this name already exists") from exc
+        raise HTTPException(
+            status_code=409,
+            detail="A class type with this name already exists",
+        ) from exc
     db.refresh(class_type)
     return ClassTypeView.model_validate(class_type)
 
@@ -194,11 +205,17 @@ def update_class_session(
     starts_at = changes.get("starts_at", session.starts_at)
     ends_at = changes.get("ends_at", session.ends_at)
     if starts_at.tzinfo is None or ends_at.tzinfo is None or ends_at <= starts_at:
-        raise HTTPException(status_code=422, detail="Class end must be after its timezone-aware start")
+        raise HTTPException(
+            status_code=422,
+            detail="Class end must be after its timezone-aware start",
+        )
     capacity = changes.get("capacity", session.capacity)
     confirmed = sum(booking.status == BookingStatus.confirmed for booking in session.bookings)
     if capacity < confirmed:
-        raise HTTPException(status_code=409, detail="Capacity cannot be lower than confirmed bookings")
+        raise HTTPException(
+            status_code=409,
+            detail="Capacity cannot be lower than confirmed bookings",
+        )
 
     trainer_id = changes.get("trainer_id", session.trainer_id)
     conflict = db.scalar(

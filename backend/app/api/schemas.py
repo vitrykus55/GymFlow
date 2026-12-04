@@ -163,6 +163,10 @@ class ClassSessionUpdate(BaseModel):
             raise ValueError("Class start must include a timezone")
         if self.ends_at is not None and self.ends_at.tzinfo is None:
             raise ValueError("Class end must include a timezone")
-        if self.starts_at is not None and self.ends_at is not None and self.ends_at <= self.starts_at:
+        if (
+            self.starts_at is not None
+            and self.ends_at is not None
+            and self.ends_at <= self.starts_at
+        ):
             raise ValueError("Class end must be after its start")
         return self

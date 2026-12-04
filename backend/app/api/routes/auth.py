@@ -28,11 +28,20 @@ def register(payload: RegisterInput, db: Database) -> AuthView:
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail="An account with this email already exists") from exc
+        raise HTTPException(
+            status_code=409,
+            detail="An account with this email already exists",
+        ) from exc
     db.refresh(user)
     return AuthView(
         access_token=create_access_token(user.id),
-        user=UserView(id=user.id, email=user.email, first_name=user.first_name, last_name=user.last_name, role=user.role.value),
+        user=UserView(
+            id=user.id,
+            email=user.email,
+            first_name=user.first_name,
+            last_name=user.last_name,
+            role=user.role.value,
+        ),
     )
 
 
@@ -40,14 +49,30 @@ def register(payload: RegisterInput, db: Database) -> AuthView:
 def login(payload: LoginInput, db: Database) -> AuthView:
     email = str(payload.email).strip().lower()
     user = db.scalar(select(User).where(func.lower(User.email) == email))
-    if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
+    if (
+        user is None
+        or not user.is_active
+        or not verify_password(payload.password, user.password_hash)
+    ):
         raise HTTPException(status_code=401, detail="Email or password is incorrect")
     return AuthView(
         access_token=create_access_token(user.id),
-        user=UserView(id=user.id, email=user.email, first_name=user.first_name, last_name=user.last_name, role=user.role.value),
+        user=UserView(
+            id=user.id,
+            email=user.email,
+            first_name=user.first_name,
+            last_name=user.last_name,
+            role=user.role.value,
+        ),
     )
 
 
 @router.get("/me", response_model=UserView)
 def me(user: CurrentUser) -> UserView:
-    return UserView(id=user.id, email=user.email, first_name=user.first_name, last_name=user.last_name, role=user.role.value)
+    return UserView(
+        id=user.id,
+        email=user.email,
+        first_name=user.first_name,
+        last_name=user.last_name,
+        role=user.role.value,
+    )

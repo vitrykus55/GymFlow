@@ -6,6 +6,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
+
 def sqlalchemy_url(url: str) -> str:
     """Use psycopg v3 explicitly for provider-default PostgreSQL URLs."""
     if url.startswith("postgres://"):

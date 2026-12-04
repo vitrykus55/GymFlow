@@ -43,7 +43,10 @@ def seed_demo_content() -> None:
         if class_type is None:
             class_type = ClassType(
                 name="Demo movement",
-                description="Example class used to preview Calendar. Replace it with your own schedule.",
+                description=(
+                    "Example class used to preview Calendar. "
+                    "Replace it with your own schedule."
+                ),
                 duration_minutes=45,
                 default_capacity=12,
             )

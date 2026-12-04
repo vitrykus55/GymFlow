@@ -22,7 +22,9 @@ router = APIRouter(tags=["membership"])
 @router.get("/membership/plans", response_model=list[PlanView])
 def list_plans(db: Database) -> list[PlanView]:
     plans = db.scalars(
-        select(MembershipType).where(MembershipType.is_active.is_(True)).order_by(MembershipType.price)
+        select(MembershipType)
+        .where(MembershipType.is_active.is_(True))
+        .order_by(MembershipType.price)
     ).all()
     return [PlanView.model_validate(plan) for plan in plans]
 
@@ -77,7 +79,11 @@ def payment_history(user: CurrentUser, db: Database) -> list[PaymentView]:
     ]
 
 
-@router.post("/membership/purchase", response_model=MembershipView, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/membership/purchase",
+    response_model=MembershipView,
+    status_code=status.HTTP_201_CREATED,
+)
 def purchase_plan(payload: PurchaseInput, user: CurrentUser, db: Database) -> MembershipView:
     plan = db.scalar(
         select(MembershipType).where(
