@@ -147,6 +147,52 @@ The endpoint returns the complete updated profile using the same response shape 
 
 Phone numbers are backend-validated with `phonenumbers` during both registration and profile updates. Send an internationally formatted number with its country code, for example `+48 501 234 567` or `+380 50 123 4567`; valid values are stored and returned in E.164 format (`+48501234567`, `+380501234567`). Validation confirms format and plausibility only—it does not verify phone ownership or send SMS messages.
 
+## Personal training calendar API
+
+All calendar routes use `/api/v1/calendar` and require `Authorization: Bearer <access_token>`.
+Any signed-in active user can manage their own personal workouts.
+
+| Method and path | Success response |
+| --- | --- |
+| `POST /workouts` | `201` with the stored workout |
+| `GET /events?from=...&to=...` | `200` with an array of matching events |
+| `PATCH /workouts/{id}` | `200` with the stored workout |
+| `DELETE /workouts/{id}` | `204` with an empty body |
+
+To schedule a workout, send the following JSON to `POST /api/v1/calendar/workouts`.
+
+```json
+{
+  "title": "Strength workout",
+  "description": "Squats and pull-ups",
+  "starts_at": "2026-12-08T18:00:00+01:00",
+  "ends_at": "2026-12-08T19:00:00+01:00"
+}
+```
+
+The server derives `created_by_user_id` from the authenticated user. Titles are trimmed and limited
+to 120 characters. Optional descriptions are plain text and limited to 5,000 characters. Send
+timestamps with an explicit offset or `Z`. The end must be after the start. Past and overlapping
+workouts are valid. PATCH keeps omitted fields and clears the description when sent as `null`.
+
+Compute the visible week's start and end in the calendar's display timezone before sending them
+as query parameters. For a December week displayed in `Europe/Warsaw`, request
+`GET /api/v1/calendar/events?from=2026-12-07T00:00:00%2B01:00&to=2026-12-14T00:00:00%2B01:00`.
+The half-open range `[from, to)` includes workouts with `starts_at < to` and `ends_at > from`.
+The same workout can appear in both weeks it spans. Convert the returned UTC intervals to the
+display timezone and render them on the grid.
+
+The result is ordered by `starts_at`, then `id`. A week with no matching workouts returns `[]`.
+Each event includes the same `id`, `created_by_user_id`, `title`, `description`, `starts_at`,
+`ends_at`, `created_at`, and `updated_at` as the write responses, plus `kind: "planned_workout"`
+and the server-computed `can_edit` and `can_delete` flags. Use the flags to show editing controls.
+The API independently checks the creator on each update and delete.
+
+Missing or invalid credentials return `401`. PATCH and DELETE return `404` for missing workouts
+and workouts owned by someone else. Invalid inputs return `422`, including extra fields such as
+`created_by_user_id` and `can_edit`, invalid intervals, and ranges where `from >= to`.
+Swagger UI at `/docs` shows the request and response schemas.
+
 ## Coach memberships
 
 Coach access requires both the `coach` role and a currently valid Coach Membership. A successful
@@ -301,6 +347,10 @@ docker compose exec -e TEST_DATABASE_URL backend python -m pytest -m integration
 ```
 
 Replace the placeholder locally; never put real credentials in this guide. `TEST_DATABASE_URL` must point to a separate test database, never the shared Neon application database. The tests refuse to run when its host, port, and database match `DATABASE_URL`. The development Compose Backend must be running first.
+
+For calendar integration checks, use a disposable, migrated PostgreSQL database on loopback.
+Set `TEST_DATABASE_URL` to that database and run `python -m pytest -m integration tests/test_calendar.py`
+from `backend/` on the host. The calendar migration test uses a temporary schema in that database.
 
 ## Backend structure
 

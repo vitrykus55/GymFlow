@@ -8,6 +8,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     String,
+    Text,
     UniqueConstraint,
     inspect,
 )
@@ -25,6 +26,7 @@ from app.models import (
     Membership,
     MembershipType,
     Payment,
+    PlannedWorkout,
     User,
 )
 
@@ -51,6 +53,7 @@ def test_all_model_mappers_configure_successfully() -> None:
         ClassSession,
         Booking,
         CheckIn,
+        PlannedWorkout,
     }
 
 
@@ -65,6 +68,7 @@ def test_expected_tables_and_primary_keys_are_registered() -> None:
         "class_sessions",
         "bookings",
         "check_ins",
+        "planned_workouts",
     }
 
     assert set(Base.metadata.tables) == expected_tables
@@ -93,6 +97,9 @@ def test_expected_tables_and_primary_keys_are_registered() -> None:
         ("memberships", "expires_at", DateTime, False, None),
         ("payments", "currency", String, False, 3),
         ("check_ins", "membership_id", BigInteger, True, None),
+        ("planned_workouts", "created_by_user_id", BigInteger, False, None),
+        ("planned_workouts", "title", String, False, 120),
+        ("planned_workouts", "description", Text, True, None),
     ],
 )
 def test_important_columns_preserve_types_and_nullability(
@@ -141,6 +148,10 @@ def test_timestamp_columns_are_timezone_aware() -> None:
         ("memberships", "expires_at"),
         ("memberships", "created_at"),
         ("memberships", "updated_at"),
+        ("planned_workouts", "starts_at"),
+        ("planned_workouts", "ends_at"),
+        ("planned_workouts", "created_at"),
+        ("planned_workouts", "updated_at"),
     )
 
     for table_name, column_name in timestamp_columns:
@@ -259,6 +270,12 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
         "memberships_user_id_fkey": ("memberships", "user_id", "users.id", "CASCADE"),
         "payments_membership_id_fkey": ("payments", "membership_id", "memberships.id", "SET NULL"),
         "payments_user_id_fkey": ("payments", "user_id", "users.id", None),
+        "planned_workouts_created_by_user_id_fkey": (
+            "planned_workouts",
+            "created_by_user_id",
+            "users.id",
+            "CASCADE",
+        ),
     }
 
     actual_foreign_keys = {
@@ -304,6 +321,7 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
         ("memberships", {"ck_membership_timestamps"}, CheckConstraint),
         ("payments", {"ck_payments_amount"}, CheckConstraint),
         ("auth_refresh_tokens", {"uq_auth_refresh_tokens_token_hash"}, UniqueConstraint),
+        ("planned_workouts", {"ck_planned_workouts_interval"}, CheckConstraint),
     ],
 )
 def test_named_constraints_are_registered(
@@ -327,6 +345,7 @@ def test_important_indexes_and_functional_email_index_are_registered() -> None:
             "ix_payments_user_id",
             "uq_payments_user_id_idempotency_key",
         },
+        "planned_workouts": {"ix_planned_workouts_creator_starts_at"},
         "users": {"ix_users_role", "ux_users_email_lower"},
         "auth_refresh_tokens": {
             "ix_auth_refresh_tokens_expires_at",

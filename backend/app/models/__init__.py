@@ -16,6 +16,7 @@ from app.models.enums import (
 from app.models.membership import Membership
 from app.models.membership_type import MembershipType
 from app.models.payment import Payment
+from app.models.planned_workout import PlannedWorkout
 from app.models.user import User
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "Payment",
     "PaymentMethod",
     "PaymentStatus",
+    "PlannedWorkout",
     "User",
     "UserRole",
 ]
