@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from sqlalchemy import delete, select
@@ -22,8 +23,31 @@ def _validate_interval(starts_at: datetime, ends_at: datetime) -> None:
         raise InvalidWorkoutIntervalError("ends_at must be after starts_at.")
 
 
+def _creator_filter(user_id: int) -> ColumnElement[bool]:
+    return PlannedWorkout.created_by_user_id == user_id
+
+
 def _manageable_workout_filter(workout_id: int, user_id: int) -> tuple[ColumnElement[bool], ...]:
-    return PlannedWorkout.id == workout_id, PlannedWorkout.created_by_user_id == user_id
+    return PlannedWorkout.id == workout_id, _creator_filter(user_id)
+
+
+def _visible_workout_filter(user_id: int) -> ColumnElement[bool]:
+    return _creator_filter(user_id)
+
+
+def list_planned_workouts(
+    db: Session, *, user_id: int, range_start: datetime, range_end: datetime
+) -> Sequence[tuple[PlannedWorkout, bool]]:
+    statement = (
+        select(PlannedWorkout, _creator_filter(user_id).label("can_manage"))
+        .where(
+            _visible_workout_filter(user_id),
+            PlannedWorkout.starts_at < range_end,
+            PlannedWorkout.ends_at > range_start,
+        )
+        .order_by(PlannedWorkout.starts_at, PlannedWorkout.id)
+    )
+    return [(workout, can_manage) for workout, can_manage in db.execute(statement)]
 
 
 def _commit(db: Session) -> None:

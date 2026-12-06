@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.orm import Session
 
@@ -9,7 +9,9 @@ from app.db.session import get_db
 from app.models.user import User
 from app.schemas.calendar import (
     CalendarErrorResponse,
+    CalendarTimestamp,
     CreatePlannedWorkoutRequest,
+    PlannedWorkoutEvent,
     PlannedWorkoutResponse,
     UpdatePlannedWorkoutRequest,
 )
@@ -18,6 +20,7 @@ from app.services.calendar import (
     PlannedWorkoutNotFoundError,
     create_planned_workout,
     delete_planned_workout,
+    list_planned_workouts,
     update_planned_workout,
 )
 
@@ -110,3 +113,40 @@ def delete_workout(
     except PlannedWorkoutNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Workout not found.") from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/events", response_model=list[PlannedWorkoutEvent])
+def list_events(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    range_start: Annotated[
+        CalendarTimestamp,
+        Query(alias="from", description="Inclusive range start with an explicit UTC offset or Z."),
+    ],
+    range_end: Annotated[
+        CalendarTimestamp,
+        Query(alias="to", description="Exclusive range end with an explicit UTC offset or Z."),
+    ],
+) -> list[PlannedWorkoutEvent]:
+    """List the signed-in user's workouts that overlap the half-open range [from, to).
+
+    A workout matches when its start is before `to` and its end is after `from`.
+    `to` must be after `from`. Events sort by start time, then ID. An empty range
+    result is `[]`. Each event has UTC timestamps and server-computed permissions.
+    """
+    if range_start >= range_end:
+        raise RequestValidationError(
+            [{"type": "value_error", "loc": ("query", "to"), "msg": "to must be after from."}]
+        )
+
+    return [
+        PlannedWorkoutEvent(
+            **PlannedWorkoutResponse.model_validate(workout).model_dump(),
+            kind="planned_workout",
+            can_edit=can_manage,
+            can_delete=can_manage,
+        )
+        for workout, can_manage in list_planned_workouts(
+            db, user_id=current_user.id, range_start=range_start, range_end=range_end
+        )
+    ]

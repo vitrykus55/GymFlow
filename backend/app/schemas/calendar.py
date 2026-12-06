@@ -1,6 +1,6 @@
 import re
 from datetime import UTC, datetime
-from typing import Annotated, NotRequired, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from pydantic import (
     AfterValidator,
@@ -85,6 +85,12 @@ class PlannedWorkoutResponse(BaseModel):
     ends_at: UTCDateTime = Field(description="Workout end in UTC.")
     created_at: UTCDateTime = Field(description="Creation timestamp in UTC.")
     updated_at: UTCDateTime = Field(description="Last update timestamp in UTC.")
+
+
+class PlannedWorkoutEvent(PlannedWorkoutResponse):
+    kind: Literal["planned_workout"] = Field(description="The calendar event type.")
+    can_edit: bool = Field(description="Whether the signed-in user may edit this workout.")
+    can_delete: bool = Field(description="Whether the signed-in user may delete this workout.")
 
 
 class CalendarErrorResponse(BaseModel):
