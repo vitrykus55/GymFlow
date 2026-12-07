@@ -1,5 +1,5 @@
 // Sample data for parts of the dashboard the backend doesn't serve yet
-// (bookings, workouts, coach clients), plus the data used in demo mode.
+// (coach clients and schedule), plus the data used in demo mode.
 
 import { addDays, now } from "@/lib/date";
 import type { CurrentMembership, CurrentUser, UserProfile, UserRole } from "@/lib/types";
@@ -11,8 +11,6 @@ export type Session = {
   minute?: number;
 };
 
-export const weeklyTarget = 4;
-export const trainingStreakWeeks = 4;
 export const goal = "Build strength";
 
 export const weekSessions: Session[] = [
@@ -21,17 +19,6 @@ export const weekSessions: Session[] = [
   { title: "Mobility", dayOffset: 3, hour: 17, minute: 30 },
   { title: "Cardio", dayOffset: 5, hour: 10 },
 ];
-
-export const todaysWorkout = {
-  title: "Full Body Strength",
-  duration: "60 min",
-  coach: "Alex Morgan",
-  exercises: [
-    { name: "Squat", sets: "3 × 10" },
-    { name: "Dumbbell row", sets: "3 × 12" },
-    { name: "Plank", sets: "3 × 45 sec" },
-  ],
-};
 
 // ---------- Coach ----------
 
