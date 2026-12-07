@@ -5,7 +5,7 @@ import { useEffect, useId, useState, type InputHTMLAttributes, type ReactNode } 
 import { AlertIcon, EyeIcon, EyeOffIcon } from "@/components/icons";
 
 export const inputClass =
-  "mt-1.5 w-full rounded-xl border bg-white px-4 py-3 text-sm outline-none transition placeholder:text-muted/60 focus:border-ink focus:ring-4 focus:ring-lime/60 disabled:bg-canvas disabled:text-muted";
+  "mt-1.5 w-full min-w-0 rounded-xl border bg-white px-4 py-3 text-sm outline-none transition placeholder:text-muted/60 focus:border-ink focus:ring-4 focus:ring-lime/60 disabled:bg-canvas disabled:text-muted";
 
 export const primaryButton =
   "inline-flex items-center justify-center gap-2 rounded-full bg-ink px-6 py-3 text-sm font-bold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-50";
@@ -27,7 +27,7 @@ export function Field({ label, error, hint, className = "", type, ...input }: Fi
   const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
 
   return (
-    <div className={className}>
+    <div className={`min-w-0 ${className}`}>
       <label htmlFor={id} className="block text-sm font-semibold">
         {label}
       </label>
