@@ -120,17 +120,17 @@ export function WorkoutFormDialog({
           }}
           error={errors.title}
         />
-        <div className="grid grid-cols-[1.4fr_1fr_1fr] gap-3">
-          <Field
-            label="Date"
-            type="date"
-            required
-            value={date}
-            onChange={(e) => {
-              setDate(e.target.value);
-              setErrors((x) => ({ ...x, time: undefined }));
-            }}
-          />
+        <Field
+          label="Date"
+          type="date"
+          required
+          value={date}
+          onChange={(e) => {
+            setDate(e.target.value);
+            setErrors((x) => ({ ...x, time: undefined }));
+          }}
+        />
+        <div className="grid grid-cols-2 gap-3">
           <Field
             label="Start"
             type="time"
