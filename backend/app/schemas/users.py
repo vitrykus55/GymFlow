@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from app.core.phone import normalize_phone_number
+from app.core.public_codes import USER_CODE_PATTERN
 from app.models.enums import UserRole
 
 
@@ -11,6 +12,11 @@ class UserProfileResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    public_code: str = Field(
+        description="Immutable, shareable public user code.",
+        examples=["usr_14f2089aa36d4e1a8b0213f498ae60bc"],
+        json_schema_extra={"pattern": USER_CODE_PATTERN},
+    )
     email: EmailStr
     first_name: str
     last_name: str

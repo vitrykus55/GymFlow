@@ -3,9 +3,20 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import BigInteger, Boolean, Date, DateTime, Index, String, text
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    Index,
+    String,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.core.public_codes import PUBLIC_CODE_LENGTH, USER_CODE_PATTERN, new_user_code
 from app.db.base import Base
 from app.models.enums import UserRole, user_role_enum
 
@@ -18,15 +29,25 @@ if TYPE_CHECKING:
     from app.models.payment import Payment
 
 
+USER_CODE_UNIQUE = "uq_users_public_code"
+
+
 class User(Base):
     __tablename__ = "users"
 
     __table_args__ = (
+        UniqueConstraint("public_code", name=USER_CODE_UNIQUE),
+        CheckConstraint(f"public_code ~ '{USER_CODE_PATTERN}'", name="ck_users_public_code_format"),
         Index("ix_users_role", "role"),
         Index("ux_users_email_lower", text("lower((email)::text)"), unique=True),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    public_code: Mapped[str] = mapped_column(
+        String(PUBLIC_CODE_LENGTH),
+        default=new_user_code,
+        server_default=text("'usr_' || replace(gen_random_uuid()::text, '-', '')"),
+    )
     email: Mapped[str] = mapped_column(String(255), nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)

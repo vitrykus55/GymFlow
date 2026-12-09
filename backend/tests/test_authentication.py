@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from app.core import security
+from app.core.public_codes import new_user_code
 from app.db.session import get_db
 from app.main import app
 from app.models.auth_refresh_token import AuthRefreshToken
@@ -72,6 +73,7 @@ class InMemoryAuthenticationSession:
     ) -> User:
         user = User(
             id=len(self.users) + 1,
+            public_code=new_user_code(),
             email=email,
             password_hash=security.hash_password(password),
             first_name="Ada",
@@ -427,6 +429,7 @@ def test_me_returns_public_fields_for_valid_token(
     assert response.status_code == 200
     assert response.json() == {
         "id": 1,
+        "public_code": user.public_code,
         "email": "user@example.com",
         "first_name": "Ada",
         "last_name": "Lovelace",

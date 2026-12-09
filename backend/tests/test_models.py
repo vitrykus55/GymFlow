@@ -23,6 +23,10 @@ from app.models import (
     CheckIn,
     ClassSession,
     ClassType,
+    CoachingGroup,
+    GroupInvite,
+    GroupMembership,
+    GroupMessage,
     Membership,
     MembershipType,
     Payment,
@@ -54,6 +58,10 @@ def test_all_model_mappers_configure_successfully() -> None:
         Booking,
         CheckIn,
         PlannedWorkout,
+        CoachingGroup,
+        GroupMembership,
+        GroupMessage,
+        GroupInvite,
     }
 
 
@@ -69,6 +77,10 @@ def test_expected_tables_and_primary_keys_are_registered() -> None:
         "bookings",
         "check_ins",
         "planned_workouts",
+        "coaching_groups",
+        "group_memberships",
+        "group_messages",
+        "group_invites",
     }
 
     assert set(Base.metadata.tables) == expected_tables
@@ -233,6 +245,19 @@ def test_relationships_have_expected_back_populates(
 
 def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None:
     expected_foreign_keys = {
+        "group_invites_group_id_fkey": (
+            "group_invites",
+            "group_id",
+            "coaching_groups.id",
+            "CASCADE",
+        ),
+        "group_invites_sender_id_fkey": ("group_invites", "sender_id", "users.id", "RESTRICT"),
+        "group_invites_recipient_id_fkey": (
+            "group_invites",
+            "recipient_id",
+            "users.id",
+            "RESTRICT",
+        ),
         "bookings_session_id_fkey": ("bookings", "session_id", "class_sessions.id", "CASCADE"),
         "bookings_user_id_fkey": ("bookings", "user_id", "users.id", "CASCADE"),
         "check_ins_membership_id_fkey": (
@@ -276,6 +301,31 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
             "users.id",
             "CASCADE",
         ),
+        "coaching_groups_owner_id_fkey": ("coaching_groups", "owner_id", "users.id", "RESTRICT"),
+        "group_memberships_group_id_fkey": (
+            "group_memberships",
+            "group_id",
+            "coaching_groups.id",
+            "CASCADE",
+        ),
+        "group_memberships_user_id_fkey": (
+            "group_memberships",
+            "user_id",
+            "users.id",
+            "RESTRICT",
+        ),
+        "group_messages_group_id_fkey": (
+            "group_messages",
+            "group_id",
+            "coaching_groups.id",
+            "CASCADE",
+        ),
+        "group_messages_author_id_fkey": (
+            "group_messages",
+            "author_id",
+            "users.id",
+            "RESTRICT",
+        ),
     }
 
     actual_foreign_keys = {
@@ -295,6 +345,8 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
 @pytest.mark.parametrize(
     ("table_name", "expected_constraints", "constraint_type"),
     [
+        ("users", {"uq_users_public_code"}, UniqueConstraint),
+        ("users", {"ck_users_public_code_format"}, CheckConstraint),
         ("bookings", {"ux_booking_session_user"}, UniqueConstraint),
         ("class_types", {"class_types_name_key"}, UniqueConstraint),
         (
@@ -322,6 +374,7 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
         ("payments", {"ck_payments_amount"}, CheckConstraint),
         ("auth_refresh_tokens", {"uq_auth_refresh_tokens_token_hash"}, UniqueConstraint),
         ("planned_workouts", {"ck_planned_workouts_interval"}, CheckConstraint),
+        ("group_messages", {"ck_group_messages_body_length"}, CheckConstraint),
     ],
 )
 def test_named_constraints_are_registered(
@@ -332,6 +385,11 @@ def test_named_constraints_are_registered(
 
 def test_important_indexes_and_functional_email_index_are_registered() -> None:
     expected_indexes = {
+        "group_invites": {
+            "uq_group_invites_pending_group_recipient",
+            "ix_group_invites_group_id",
+            "ix_group_invites_recipient_id",
+        },
         "bookings": {"ix_bookings_session", "ix_bookings_user_id"},
         "check_ins": {"ix_check_ins_checked_in_at", "ix_check_ins_user_time"},
         "class_sessions": {"ix_class_sessions_starts_at", "ix_class_sessions_trainer"},
@@ -346,6 +404,12 @@ def test_important_indexes_and_functional_email_index_are_registered() -> None:
             "uq_payments_user_id_idempotency_key",
         },
         "planned_workouts": {"ix_planned_workouts_creator_starts_at"},
+        "coaching_groups": {"ix_coaching_groups_discovery_owner_id"},
+        "group_memberships": {
+            "ix_group_memberships_active_user_group",
+            "uq_group_memberships_active_group_user",
+        },
+        "group_messages": {"ix_group_messages_group_id_id"},
         "users": {"ix_users_role", "ux_users_email_lower"},
         "auth_refresh_tokens": {
             "ix_auth_refresh_tokens_expires_at",

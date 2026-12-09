@@ -5,6 +5,7 @@ from app.models.booking import Booking
 from app.models.check_in import CheckIn
 from app.models.class_session import ClassSession
 from app.models.class_type import ClassType
+from app.models.coaching_group import CoachingGroup, GroupFormat, GroupMembership
 from app.models.enums import (
     BookingStatus,
     CheckInMethod,
@@ -13,6 +14,8 @@ from app.models.enums import (
     PaymentStatus,
     UserRole,
 )
+from app.models.group_invite import GroupInvite
+from app.models.group_message import GroupMessage
 from app.models.membership import Membership
 from app.models.membership_type import MembershipType
 from app.models.payment import Payment
@@ -27,6 +30,11 @@ __all__ = [
     "CheckInMethod",
     "ClassSession",
     "ClassType",
+    "CoachingGroup",
+    "GroupFormat",
+    "GroupMembership",
+    "GroupMessage",
+    "GroupInvite",
     "Membership",
     "MembershipStatus",
     "MembershipType",
