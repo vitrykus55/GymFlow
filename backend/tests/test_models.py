@@ -24,6 +24,7 @@ from app.models import (
     ClassSession,
     ClassType,
     CoachingGroup,
+    GroupInvite,
     GroupMembership,
     Membership,
     MembershipType,
@@ -58,6 +59,7 @@ def test_all_model_mappers_configure_successfully() -> None:
         PlannedWorkout,
         CoachingGroup,
         GroupMembership,
+        GroupInvite,
     }
 
 
@@ -75,6 +77,7 @@ def test_expected_tables_and_primary_keys_are_registered() -> None:
         "planned_workouts",
         "coaching_groups",
         "group_memberships",
+        "group_invites",
     }
 
     assert set(Base.metadata.tables) == expected_tables
@@ -239,6 +242,19 @@ def test_relationships_have_expected_back_populates(
 
 def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None:
     expected_foreign_keys = {
+        "group_invites_group_id_fkey": (
+            "group_invites",
+            "group_id",
+            "coaching_groups.id",
+            "CASCADE",
+        ),
+        "group_invites_sender_id_fkey": ("group_invites", "sender_id", "users.id", "RESTRICT"),
+        "group_invites_recipient_id_fkey": (
+            "group_invites",
+            "recipient_id",
+            "users.id",
+            "RESTRICT",
+        ),
         "bookings_session_id_fkey": ("bookings", "session_id", "class_sessions.id", "CASCADE"),
         "bookings_user_id_fkey": ("bookings", "user_id", "users.id", "CASCADE"),
         "check_ins_membership_id_fkey": (
@@ -353,6 +369,11 @@ def test_named_constraints_are_registered(
 
 def test_important_indexes_and_functional_email_index_are_registered() -> None:
     expected_indexes = {
+        "group_invites": {
+            "uq_group_invites_pending_group_recipient",
+            "ix_group_invites_group_id",
+            "ix_group_invites_recipient_id",
+        },
         "bookings": {"ix_bookings_session", "ix_bookings_user_id"},
         "check_ins": {"ix_check_ins_checked_in_at", "ix_check_ins_user_time"},
         "class_sessions": {"ix_class_sessions_starts_at", "ix_class_sessions_trainer"},

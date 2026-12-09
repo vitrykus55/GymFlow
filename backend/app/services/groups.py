@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import Select, and_, or_, select
+from sqlalchemy import Select, and_, case, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
@@ -14,6 +14,7 @@ from app.models.coaching_group import (
     GroupMembership,
 )
 from app.models.enums import UserRole
+from app.models.group_invite import GroupInvite, GroupInviteState
 from app.models.membership import Membership
 from app.models.user import User
 from app.schemas.groups import (
@@ -291,6 +292,9 @@ def join_group(db: Session, actor: User, code: str, request: JoinGroupRequest) -
     if not verify_password(request.password.get_secret_value(), group.password_hash):
         raise GroupError(403, "Incorrect group password.")
     member = admit_member(db, group, actor)
+    _resolve_pending_invites(
+        db, group.id, GroupInviteState.ACCEPTED, member.joined_at, recipient_id=actor.id
+    )
     result = GroupAccess(group, member, entitled=False).detail()
     db.commit()
     return result
@@ -332,9 +336,32 @@ def archive_group(db: Session, actor: User, code: str) -> GroupDetail:
     now = datetime.now(UTC)
     access.group.archived_at = now
     access.group.updated_at = now
+    _resolve_pending_invites(db, access.group.id, GroupInviteState.REVOKED, now)
     result = access.detail()
     db.commit()
     return result
+
+
+def _resolve_pending_invites(
+    db: Session,
+    group_id: int,
+    live_state: GroupInviteState,
+    now: datetime,
+    *,
+    recipient_id: int | None = None,
+) -> None:
+    scope = update(GroupInvite).where(
+        GroupInvite.group_id == group_id, GroupInvite.state == GroupInviteState.PENDING
+    )
+    if recipient_id is not None:
+        scope = scope.where(GroupInvite.recipient_id == recipient_id)
+    expired = GroupInvite.expires_at <= now
+    db.execute(
+        scope.values(
+            state=case((expired, GroupInviteState.EXPIRED.value), else_=live_state.value),
+            resolved_at=case((expired, GroupInvite.expires_at), else_=now),
+        )
+    )
 
 
 def list_members(
