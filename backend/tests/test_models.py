@@ -23,6 +23,8 @@ from app.models import (
     CheckIn,
     ClassSession,
     ClassType,
+    CoachingGroup,
+    GroupMembership,
     Membership,
     MembershipType,
     Payment,
@@ -54,6 +56,8 @@ def test_all_model_mappers_configure_successfully() -> None:
         Booking,
         CheckIn,
         PlannedWorkout,
+        CoachingGroup,
+        GroupMembership,
     }
 
 
@@ -69,6 +73,8 @@ def test_expected_tables_and_primary_keys_are_registered() -> None:
         "bookings",
         "check_ins",
         "planned_workouts",
+        "coaching_groups",
+        "group_memberships",
     }
 
     assert set(Base.metadata.tables) == expected_tables
@@ -276,6 +282,19 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
             "users.id",
             "CASCADE",
         ),
+        "coaching_groups_owner_id_fkey": ("coaching_groups", "owner_id", "users.id", "RESTRICT"),
+        "group_memberships_group_id_fkey": (
+            "group_memberships",
+            "group_id",
+            "coaching_groups.id",
+            "CASCADE",
+        ),
+        "group_memberships_user_id_fkey": (
+            "group_memberships",
+            "user_id",
+            "users.id",
+            "RESTRICT",
+        ),
     }
 
     actual_foreign_keys = {
@@ -348,6 +367,11 @@ def test_important_indexes_and_functional_email_index_are_registered() -> None:
             "uq_payments_user_id_idempotency_key",
         },
         "planned_workouts": {"ix_planned_workouts_creator_starts_at"},
+        "coaching_groups": {"ix_coaching_groups_discovery_owner_id"},
+        "group_memberships": {
+            "ix_group_memberships_active_user_group",
+            "uq_group_memberships_active_group_user",
+        },
         "users": {"ix_users_role", "ux_users_email_lower"},
         "auth_refresh_tokens": {
             "ix_auth_refresh_tokens_expires_at",
