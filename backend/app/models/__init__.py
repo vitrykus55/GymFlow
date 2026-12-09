@@ -15,6 +15,7 @@ from app.models.enums import (
     UserRole,
 )
 from app.models.group_invite import GroupInvite
+from app.models.group_message import GroupMessage
 from app.models.membership import Membership
 from app.models.membership_type import MembershipType
 from app.models.payment import Payment
@@ -32,6 +33,7 @@ __all__ = [
     "CoachingGroup",
     "GroupFormat",
     "GroupMembership",
+    "GroupMessage",
     "GroupInvite",
     "Membership",
     "MembershipStatus",

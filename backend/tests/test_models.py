@@ -26,6 +26,7 @@ from app.models import (
     CoachingGroup,
     GroupInvite,
     GroupMembership,
+    GroupMessage,
     Membership,
     MembershipType,
     Payment,
@@ -59,6 +60,7 @@ def test_all_model_mappers_configure_successfully() -> None:
         PlannedWorkout,
         CoachingGroup,
         GroupMembership,
+        GroupMessage,
         GroupInvite,
     }
 
@@ -77,6 +79,7 @@ def test_expected_tables_and_primary_keys_are_registered() -> None:
         "planned_workouts",
         "coaching_groups",
         "group_memberships",
+        "group_messages",
         "group_invites",
     }
 
@@ -311,6 +314,18 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
             "users.id",
             "RESTRICT",
         ),
+        "group_messages_group_id_fkey": (
+            "group_messages",
+            "group_id",
+            "coaching_groups.id",
+            "CASCADE",
+        ),
+        "group_messages_author_id_fkey": (
+            "group_messages",
+            "author_id",
+            "users.id",
+            "RESTRICT",
+        ),
     }
 
     actual_foreign_keys = {
@@ -359,6 +374,7 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
         ("payments", {"ck_payments_amount"}, CheckConstraint),
         ("auth_refresh_tokens", {"uq_auth_refresh_tokens_token_hash"}, UniqueConstraint),
         ("planned_workouts", {"ck_planned_workouts_interval"}, CheckConstraint),
+        ("group_messages", {"ck_group_messages_body_length"}, CheckConstraint),
     ],
 )
 def test_named_constraints_are_registered(
@@ -393,6 +409,7 @@ def test_important_indexes_and_functional_email_index_are_registered() -> None:
             "ix_group_memberships_active_user_group",
             "uq_group_memberships_active_group_user",
         },
+        "group_messages": {"ix_group_messages_group_id_id"},
         "users": {"ix_users_role", "ux_users_email_lower"},
         "auth_refresh_tokens": {
             "ix_auth_refresh_tokens_expires_at",

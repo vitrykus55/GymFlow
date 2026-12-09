@@ -4,6 +4,7 @@ from app.api.routes import (
     auth,
     calendar,
     group_invites,
+    group_messages,
     groups,
     health,
     membership_types,
@@ -17,6 +18,7 @@ api_router.include_router(calendar.router)
 api_router.include_router(groups.router)
 api_router.include_router(groups.my_router)
 api_router.include_router(group_invites.router)
+api_router.include_router(group_messages.router)
 api_router.include_router(health.router)
 api_router.include_router(membership_types.router)
 api_router.include_router(memberships.router)
