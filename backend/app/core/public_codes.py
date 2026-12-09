@@ -17,8 +17,8 @@ def new_group_code() -> str:
     return f"grp_{uuid4().hex}"
 
 
-def normalize_public_code(value: str) -> str:
-    return value.strip().lower()
+def normalize_public_code(value: object) -> object:
+    return value.strip().lower() if isinstance(value, str) else value
 
 
 def is_unique_violation(error: IntegrityError, constraint: str) -> bool:
