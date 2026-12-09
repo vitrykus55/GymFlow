@@ -137,6 +137,41 @@ def test_chat_paginates_backward_and_polls_forward_in_order(groups_api: GroupTes
     assert caught_up.json() == {"items": [], "has_more": False, "limit": 20}
 
 
+def test_chat_polls_from_empty_initial_page(groups_api: GroupTestHarness) -> None:
+    owner = groups_api.new_user(coach=True)
+    headers = groups_api.auth(owner)
+    code = groups_api.create(owner)["public_code"]
+    messages = f"{GROUPS}/{code}/messages"
+
+    initial = groups_api.client.get(messages, headers=headers, params={"limit": 2})
+    assert initial.status_code == 200
+    assert initial.json() == {"items": [], "has_more": False, "limit": 2}
+
+    sent_ids = []
+    for body in ("First", "Second", "Third"):
+        posted = groups_api.client.post(messages, headers=headers, json={"body": body})
+        assert posted.status_code == 201
+        sent_ids.append(posted.json()["id"])
+
+    cursor = 0
+    for expected_ids, has_more in ((sent_ids[:2], True), (sent_ids[2:], False)):
+        page = groups_api.client.get(
+            messages, headers=headers, params={"limit": 2, "after_id": cursor}
+        )
+        assert page.status_code == 200
+        payload = page.json()
+        assert [item["id"] for item in payload["items"]] == expected_ids
+        assert payload["has_more"] is has_more
+        assert payload["limit"] == 2
+        cursor = payload["items"][-1]["id"]
+
+    caught_up = groups_api.client.get(
+        messages, headers=headers, params={"limit": 2, "after_id": cursor}
+    )
+    assert caught_up.status_code == 200
+    assert caught_up.json() == {"items": [], "has_more": False, "limit": 2}
+
+
 def test_chat_rejects_invalid_bodies_and_cursors(groups_api: GroupTestHarness) -> None:
     owner = groups_api.new_user(coach=True)
     headers = groups_api.auth(owner)
@@ -150,8 +185,11 @@ def test_chat_rejects_invalid_bodies_and_cursors(groups_api: GroupTestHarness) -
         {"limit": 0},
         {"limit": 101},
         {"before_id": 0},
+        {"before_id": 9_223_372_036_854_775_808},
+        {"after_id": -1},
         {"after_id": 9_223_372_036_854_775_808},
         {"before_id": 1, "after_id": 2},
+        {"before_id": 1, "after_id": 0},
     ):
         assert groups_api.client.get(messages, headers=headers, params=params).status_code == 422
     assert groups_api.client.get(messages, headers=headers).json()["items"] == []

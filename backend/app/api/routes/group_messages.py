@@ -21,12 +21,22 @@ from app.schemas.groups import GroupCode
 from app.services import group_messages
 
 router = APIRouter(prefix="/groups", **group_router_options)
-MessageCursor = Annotated[
+MAX_MESSAGE_ID = 9_223_372_036_854_775_807
+BeforeCursor = Annotated[
     int | None,
     Query(
         ge=1,
-        le=9_223_372_036_854_775_807,
-        description="Exclusive message ID cursor. Send only one of before_id and after_id.",
+        le=MAX_MESSAGE_ID,
+        description="Exclusive backward message ID cursor. Send without after_id.",
+    ),
+]
+AfterCursor = Annotated[
+    int | None,
+    Query(
+        ge=0,
+        le=MAX_MESSAGE_ID,
+        description="Exclusive forward message ID cursor. Use 0 after an empty initial page. "
+        "Send without before_id.",
     ),
 ]
 
@@ -37,14 +47,14 @@ def list_messages(
     actor: Actor,
     db: Database,
     limit: PageLimit = 20,
-    before_id: MessageCursor = None,
-    after_id: MessageCursor = None,
+    before_id: BeforeCursor = None,
+    after_id: AfterCursor = None,
 ) -> GroupMessagePage:
     """Load the newest page by default, page backward before an ID, or poll after an ID.
 
-    Every page is in ascending ID order. When a forward page has_more, poll again with
-    after_id from its last returned message. For history, page from the oldest returned ID.
-    Current members can read archived history.
+    Every page is in ascending ID order. After an empty initial page, poll with after_id=0.
+    Advance after_id to the last received ID and keep fetching while has_more is true.
+    For history, page from the oldest returned ID. Current members can read archived history.
     """
     if before_id is not None and after_id is not None:
         raise RequestValidationError(

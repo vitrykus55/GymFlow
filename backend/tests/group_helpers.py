@@ -1,6 +1,6 @@
 import os
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from secrets import token_hex
@@ -33,7 +33,7 @@ GROUPS = "/api/v1/groups"
 class GroupTestHarness:
     client: TestClient
     sessions: sessionmaker[Session]
-    password: str
+    password: str = field(repr=False)
 
     def auth(self, user: User) -> dict[str, str]:
         return {"Authorization": f"Bearer {create_access_token(user.id)}"}
