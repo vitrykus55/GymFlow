@@ -1,6 +1,6 @@
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Self
 
 from pydantic import (
     AfterValidator,
@@ -10,6 +10,8 @@ from pydantic import (
     Field,
     SecretStr,
     StringConstraints,
+    field_validator,
+    model_validator,
 )
 
 from app.core.public_codes import (
@@ -51,7 +53,7 @@ def _validate_password(value: SecretStr) -> SecretStr:
     return value
 
 
-GroupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+GroupName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 GroupName = Annotated[GroupName, AfterValidator(validate_database_text)]
 GroupDescription = Annotated[
     str,
@@ -72,6 +74,37 @@ class CreateGroupRequest(GroupRequest):
     description: GroupDescription | None = None
     format: GroupFormat
     password: GroupPassword
+
+
+class UpdateGroupRequest(GroupRequest):
+    name: GroupName | None = None
+    description: GroupDescription | None = None
+    password: GroupPassword | None = None
+
+    @field_validator("name", "password")
+    @classmethod
+    def reject_null(cls, value: str | SecretStr | None) -> str | SecretStr:
+        if value is None:
+            raise ValueError("This field cannot be null.")
+        return value
+
+    @model_validator(mode="after")
+    def require_changes(self) -> Self:
+        if not self.model_fields_set:
+            raise ValueError("Provide at least one group field.")
+        return self
+
+
+class JoinGroupRequest(GroupRequest):
+    password: GroupPassword
+
+
+class ChangeManagerRequest(GroupRequest):
+    is_manager: bool = Field(strict=True)
+
+
+class TransferOwnershipRequest(GroupRequest):
+    user_code: UserCode
 
 
 class GroupRole(StrEnum):
@@ -120,6 +153,20 @@ class GroupDetail(GroupCard):
     created_at: datetime
     updated_at: datetime
     permissions: GroupPermissions
+
+
+class GroupMemberPermissions(BaseModel):
+    can_remove: bool
+    can_grant_manager: bool
+    can_revoke_manager: bool
+    can_transfer_ownership: bool
+
+
+class GroupMember(BaseModel):
+    user: PublicUserSummary
+    role: GroupRole
+    joined_at: datetime
+    permissions: GroupMemberPermissions
 
 
 class GroupPage[Item](BaseModel):

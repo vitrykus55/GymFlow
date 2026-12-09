@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.models.enums import MembershipStatus, UserRole
@@ -208,21 +208,29 @@ def is_membership_active(membership: Membership, *, now: datetime | None = None)
 
 def has_active_coach_membership(db: Session, *, user_id: int, now: datetime | None = None) -> bool:
     """Check Coach access without relying on a background expiration task."""
-    current_time = _to_utc(now or datetime.now(UTC))
     return (
         db.scalar(
-            select(Membership.id)
-            .join(MembershipType, Membership.membership_type_id == MembershipType.id)
-            .where(
-                Membership.user_id == user_id,
-                Membership.status == MembershipStatus.ACTIVE,
-                Membership.starts_at <= current_time,
-                Membership.expires_at > current_time,
-                MembershipType.code == COACH_MEMBERSHIP_CODE,
-            )
+            active_coach_memberships(now=now)
+            .with_only_columns(Membership.id)
+            .where(Membership.user_id == user_id)
             .limit(1)
         )
         is not None
+    )
+
+
+def active_coach_memberships(*, now: datetime | None = None) -> Select[tuple[int]]:
+    """Select user IDs entitled to Coach access at a single point in time."""
+    current_time = _to_utc(now or datetime.now(UTC))
+    return (
+        select(Membership.user_id)
+        .join(MembershipType, Membership.membership_type_id == MembershipType.id)
+        .where(
+            Membership.status == MembershipStatus.ACTIVE,
+            Membership.starts_at <= current_time,
+            Membership.expires_at > current_time,
+            MembershipType.code == COACH_MEMBERSHIP_CODE,
+        )
     )
 
 

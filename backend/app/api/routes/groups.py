@@ -10,13 +10,19 @@ from app.api.deps import get_current_user
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.groups import (
+    ChangeManagerRequest,
     CreateGroupRequest,
     DiscoveryCode,
     GroupCode,
     GroupDetail,
     GroupDiscoveryCard,
     GroupErrorResponse,
+    GroupMember,
     GroupPage,
+    JoinGroupRequest,
+    TransferOwnershipRequest,
+    UpdateGroupRequest,
+    UserCode,
 )
 from app.services import groups
 
@@ -88,3 +94,69 @@ def create_group(request: CreateGroupRequest, actor: Actor, db: Database) -> Gro
 def group_detail(group_code: GroupCode, actor: Actor, db: Database) -> GroupDetail:
     """Read group details for a current member, including when archived."""
     return groups.load_group_access(db, group_code, actor).detail()
+
+
+@router.patch("/{group_code}")
+def update_group(
+    group_code: GroupCode, request: UpdateGroupRequest, actor: Actor, db: Database
+) -> GroupDetail:
+    """Update metadata or rotate the password of an unarchived group."""
+    return groups.update_group(db, actor, group_code, request)
+
+
+@router.post("/{group_code}/archive")
+def archive_group(group_code: GroupCode, actor: Actor, db: Database) -> GroupDetail:
+    """Archive a group as its owner, retaining current membership and history."""
+    return groups.archive_group(db, actor, group_code)
+
+
+@router.post("/{group_code}/join")
+def join_group(
+    group_code: GroupCode, request: JoinGroupRequest, actor: Actor, db: Database
+) -> GroupDetail:
+    """Join an unarchived group with its current password."""
+    return groups.join_group(db, actor, group_code, request)
+
+
+@router.post("/{group_code}/leave", status_code=204, response_class=Response)
+def leave_group(group_code: GroupCode, actor: Actor, db: Database) -> Response:
+    """Close the caller's current membership interval as a non-owner."""
+    groups.leave_group(db, actor, group_code)
+    return Response(status_code=204)
+
+
+@router.get("/{group_code}/members")
+def list_members(
+    group_code: GroupCode, actor: Actor, db: Database, limit: PageLimit = 20, offset: PageOffset = 0
+) -> GroupPage[GroupMember]:
+    """List current members and the caller's effective actions on each member."""
+    return groups.list_members(db, actor, group_code, limit, offset)
+
+
+@router.patch("/{group_code}/members/{user_code}")
+def change_manager(
+    group_code: GroupCode,
+    user_code: UserCode,
+    request: ChangeManagerRequest,
+    actor: Actor,
+    db: Database,
+) -> GroupMember:
+    """Grant or revoke the target member's manager assignment as the group owner."""
+    return groups.change_manager(db, actor, group_code, user_code, request.is_manager)
+
+
+@router.delete("/{group_code}/members/{user_code}", status_code=204, response_class=Response)
+def remove_member(
+    group_code: GroupCode, user_code: UserCode, actor: Actor, db: Database
+) -> Response:
+    """Remove an ordinary member as an entitled owner or delegated manager."""
+    groups.remove_member(db, actor, group_code, user_code)
+    return Response(status_code=204)
+
+
+@router.post("/{group_code}/transfer-ownership")
+def transfer_ownership(
+    group_code: GroupCode, request: TransferOwnershipRequest, actor: Actor, db: Database
+) -> GroupDetail:
+    """Transfer ownership to an entitled member and delegate the former owner."""
+    return groups.transfer_ownership(db, actor, group_code, request.user_code)
