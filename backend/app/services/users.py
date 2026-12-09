@@ -2,6 +2,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.public_codes import is_unique_violation
 from app.models.user import User
 from app.schemas.users import UpdateUserProfileRequest
 from app.services.auth import EMAIL_UNIQUE_CONSTRAINT, EmailAlreadyRegisteredError
@@ -29,18 +30,9 @@ def update_user_profile(
         db.commit()
     except IntegrityError as exc:
         db.rollback()
-        if _is_duplicate_email_error(exc):
+        if is_unique_violation(exc, EMAIL_UNIQUE_CONSTRAINT):
             raise EmailAlreadyRegisteredError from exc
         raise
 
     db.refresh(user)
     return user
-
-
-def _is_duplicate_email_error(error: IntegrityError) -> bool:
-    original_error = error.orig
-    diagnostics = getattr(original_error, "diag", None)
-    return (
-        getattr(original_error, "sqlstate", None) == "23505"
-        and getattr(diagnostics, "constraint_name", None) == EMAIL_UNIQUE_CONSTRAINT
-    )

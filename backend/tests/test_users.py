@@ -8,6 +8,7 @@ from pydantic import SecretStr
 from sqlalchemy.exc import IntegrityError
 
 from app.core import security
+from app.core.public_codes import new_user_code
 from app.db.session import get_db
 from app.main import app
 from app.models.enums import UserRole
@@ -57,6 +58,7 @@ class InMemoryUserSession:
     ) -> User:
         user = User(
             id=len(self.users) + 1,
+            public_code=new_user_code(),
             email=email,
             password_hash="password-hash",
             first_name=first_name,
@@ -117,6 +119,7 @@ def test_get_current_user_profile_returns_authenticated_users_profile(
     assert response.status_code == 200
     assert response.json() == {
         "id": user.id,
+        "public_code": user.public_code,
         "email": "ada@example.com",
         "first_name": "Ada",
         "last_name": "Lovelace",
@@ -155,6 +158,7 @@ def test_update_current_user_profile_updates_all_allowed_fields(
     assert response.status_code == 200
     assert response.json() == {
         "id": user.id,
+        "public_code": user.public_code,
         "email": "ada.lovelace@example.com",
         "first_name": "Augusta",
         "last_name": "King",

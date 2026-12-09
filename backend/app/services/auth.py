@@ -7,6 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.public_codes import PUBLIC_CODE_ATTEMPTS, is_unique_violation, new_user_code
 from app.core.security import (
     create_access_token,
     generate_refresh_token,
@@ -16,7 +17,7 @@ from app.core.security import (
 )
 from app.models.auth_refresh_token import AuthRefreshToken
 from app.models.enums import UserRole
-from app.models.user import User
+from app.models.user import USER_CODE_UNIQUE, User
 from app.schemas.auth import LoginRequest, RegisterUserRequest
 
 EMAIL_UNIQUE_CONSTRAINT = "ux_users_email_lower"
@@ -52,27 +53,31 @@ def register_user(db: Session, registration: RegisterUserRequest) -> User:
     if existing_user_id is not None:
         raise EmailAlreadyRegisteredError
 
-    user = User(
-        email=email,
-        password_hash=hash_password(registration.password),
-        first_name=registration.first_name,
-        last_name=registration.last_name,
-        phone=registration.phone,
-        birth_date=registration.birth_date,
-        role=UserRole.CLIENT,
-    )
-    db.add(user)
+    password_hash = hash_password(registration.password)
+    for attempt in range(1, PUBLIC_CODE_ATTEMPTS + 1):
+        user = User(
+            email=email,
+            public_code=new_user_code(),
+            password_hash=password_hash,
+            first_name=registration.first_name,
+            last_name=registration.last_name,
+            phone=registration.phone,
+            birth_date=registration.birth_date,
+            role=UserRole.CLIENT,
+        )
+        db.add(user)
 
-    try:
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        if _is_duplicate_email_error(exc):
-            raise EmailAlreadyRegisteredError from exc
-        raise
-
-    db.refresh(user)
-    return user
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            if is_unique_violation(exc, EMAIL_UNIQUE_CONSTRAINT):
+                raise EmailAlreadyRegisteredError from exc
+            if attempt == PUBLIC_CODE_ATTEMPTS or not is_unique_violation(exc, USER_CODE_UNIQUE):
+                raise
+        else:
+            db.refresh(user)
+            return user
 
 
 def login_user(db: Session, login: LoginRequest) -> AuthTokens:
@@ -185,12 +190,3 @@ def _commit_or_rollback(db: Session) -> None:
     except Exception:
         db.rollback()
         raise
-
-
-def _is_duplicate_email_error(error: IntegrityError) -> bool:
-    original_error = error.orig
-    diagnostics = getattr(original_error, "diag", None)
-    return (
-        getattr(original_error, "sqlstate", None) == "23505"
-        and getattr(diagnostics, "constraint_name", None) == EMAIL_UNIQUE_CONSTRAINT
-    )

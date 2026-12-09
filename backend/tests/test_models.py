@@ -295,6 +295,8 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
 @pytest.mark.parametrize(
     ("table_name", "expected_constraints", "constraint_type"),
     [
+        ("users", {"uq_users_public_code"}, UniqueConstraint),
+        ("users", {"ck_users_public_code_format"}, CheckConstraint),
         ("bookings", {"ux_booking_session_user"}, UniqueConstraint),
         ("class_types", {"class_types_name_key"}, UniqueConstraint),
         (

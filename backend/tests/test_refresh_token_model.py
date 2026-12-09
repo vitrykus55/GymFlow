@@ -45,6 +45,7 @@ def refresh_token_session() -> Iterator[Session]:
         "users",
         metadata,
         Column("id", BigInteger, primary_key=True),
+        Column("public_code", String(36), nullable=False),
         Column("email", String(255), nullable=False),
         Column("password_hash", String(255), nullable=False),
         Column("first_name", String(100), nullable=False),

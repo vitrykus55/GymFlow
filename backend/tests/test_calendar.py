@@ -12,7 +12,7 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 from httpx import Response
 from pydantic import SecretStr
-from sqlalchemy import create_engine, delete, inspect, select, update
+from sqlalchemy import MetaData, Table, create_engine, delete, inspect, select, update
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
@@ -431,20 +431,32 @@ def test_calendar_revision_round_trip_preserves_the_preexisting_schema_and_booki
         command.upgrade(config, parent)
         existing_tables = set(inspect(isolated_engine).get_table_names())
         assert "planned_workouts" not in existing_tables
+        legacy_users = Table("users", MetaData(), autoload_with=isolated_engine)
         with Session(isolated_engine) as db, db.begin():
             user = _new_client_user()
+            user_id = db.scalar(
+                legacy_users.insert()
+                .values(
+                    email=user.email,
+                    password_hash=user.password_hash,
+                    first_name=user.first_name,
+                    last_name=user.last_name,
+                    role=user.role,
+                )
+                .returning(legacy_users.c.id)
+            )
             class_type = ClassType(name="Mobility", duration_minutes=45, default_capacity=8)
             class_session = ClassSession(
-                trainer=user,
+                trainer_id=user_id,
                 class_type=class_type,
                 starts_at=datetime.fromisoformat(WORKOUT["starts_at"]),
                 ends_at=datetime.fromisoformat(WORKOUT["ends_at"]),
                 capacity=8,
             )
-            booking = Booking(user=user, class_session=class_session)
+            booking = Booking(user_id=user_id, class_session=class_session)
             db.add(booking)
             db.flush()
-            booking_id, user_id = booking.id, user.id
+            booking_id = booking.id
 
         command.upgrade(config, revision)
         assert set(inspect(isolated_engine).get_table_names()) == existing_tables | {

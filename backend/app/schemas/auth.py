@@ -69,6 +69,7 @@ class CurrentUserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     id: int
+    public_code: str
     email: EmailStr
     first_name: str
     last_name: str
