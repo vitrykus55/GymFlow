@@ -116,11 +116,12 @@ Profile endpoints are under `/api/v1/users/me` and require an access token from 
 
 ### Get the current profile
 
-`GET /api/v1/users/me` returns the authenticated user's public profile:
+`GET /api/v1/users/me` returns the authenticated caller's profile. The shareable `public_code` is also available in `GET /api/v1/auth/me`.
 
 ```json
 {
   "id": 42,
+  "public_code": "usr_14f2089aa36d4e1a8b0213f498ae60bc",
   "email": "ada@example.com",
   "first_name": "Ada",
   "last_name": "Lovelace",
@@ -143,7 +144,7 @@ An omitted or invalid Bearer token returns `401 Unauthorized`.
 }
 ```
 
-The endpoint returns the complete updated profile using the same response shape as `GET /api/v1/users/me`. It rejects `id`, `role`, `is_active`, membership fields, password data, and all other unknown fields with `422 Unprocessable Entity`. An email already assigned to another account returns `409 Conflict` with `{"detail":"Email already registered."}`.
+The endpoint returns the complete updated profile using the same response shape as `GET /api/v1/users/me`. It rejects `id`, `public_code`, `role`, `is_active`, membership fields, password data, and all other unknown fields with `422 Unprocessable Entity`. An email already assigned to another account returns `409 Conflict` with `{"detail":"Email already registered."}`.
 
 Phone numbers are backend-validated with `phonenumbers` during both registration and profile updates. Send an internationally formatted number with its country code, for example `+48 501 234 567` or `+380 50 123 4567`; valid values are stored and returned in E.164 format (`+48501234567`, `+380501234567`). Validation confirms format and plausibility only—it does not verify phone ownership or send SMS messages.
 
@@ -326,6 +327,191 @@ Use `Depends(get_current_coach)` from `app.api.deps` on every future Coach-speci
 requires a normal JWT-authenticated active user, then checks both `role == coach` and an active Coach
 Membership. Missing role, pending, cancelled, expired, or elapsed memberships return `403 Forbidden`;
 invalid or missing credentials return the existing `401 Unauthorized` response.
+
+## Coaching groups API
+
+Coaching groups use the same Bearer access token as the profile and calendar APIs. All paths below start with `/api/v1`. Test the operations in Swagger UI at `/docs`, or read the application schema at `/api/v1/openapi.json`.
+
+Each user has an immutable `usr_` code, and each group has an immutable `grp_` code. A 32-character lowercase hexadecimal suffix follows either prefix. The API trims outer whitespace and lowercases incoming codes, then requires the complete value. For example, `USR_14F2089AA36D4E1A8B0213F498AE60BC` is accepted as `usr_14f2089aa36d4e1a8b0213f498ae60bc`. Existing numeric user IDs and Bearer token subjects are unchanged. The frontend can copy the code from either `GET /auth/me` or `GET /users/me`. Only the signed-in user can read their own profile.
+
+### Open Groups, discover and join
+
+1. Load `GET /users/me/groups?limit=20&offset=0`. Use the caller's role and capabilities to render controls for each current membership. `archived_at` is null for open groups. The list includes archived groups while the caller remains a member.
+2. Submit one pasted code to `GET /groups/search?code=...`. A group code finds that open group. A coach's user code finds the open groups they own and, while entitled, the open groups they currently manage. An active coach account with an expired plan is still discoverable by code for its owned groups. Ordinary memberships never appear through that coach's code. A valid unknown code returns an empty page. Missing, empty, incomplete or repeated codes return `422`.
+3. Render the search card. `can_join` is false for current members and for full individual groups. This value reflects the time of the request. Capacity and access are checked again at admission.
+4. Send `POST /groups/{group_code}/join` with `{"password":"<group-password>"}`. An accepted invitation is another way to enter. After admission, use the returned detail to open the roster and chat.
+
+For example, the search response for a full individual group can look like this.
+
+```json
+{
+  "items": [
+    {
+      "public_code": "grp_4af18cdc782e4d97801e3446b7b31f5c",
+      "name": "First pull-up",
+      "description": "Individual coaching",
+      "format": "individual",
+      "owner": {
+        "public_code": "usr_14f2089aa36d4e1a8b0213f498ae60bc",
+        "first_name": "Ada",
+        "last_name": "Lovelace"
+      },
+      "can_join": false
+    }
+  ],
+  "limit": 20,
+  "offset": 0,
+  "has_more": false
+}
+```
+
+Discovery, roster, invitation and author user summaries contain their public code and first and last names. Private account and credential fields are excluded. The detail endpoint returns `404` to nonmembers, including former members.
+
+### Create and manage a group
+
+Send a request like this to `POST /groups`.
+
+```json
+{
+  "name": "Pull-up practice",
+  "description": "Coaching for a small group",
+  "format": "group",
+  "password": "<group-password>"
+}
+```
+
+Names are trimmed and must contain 1–120 characters. Descriptions are trimmed and may contain up to 1,000 characters or be null. Passwords must contain 8–128 characters, with at least one non-whitespace character. Password whitespace is significant. Store the code returned by creation. The group and the owner's membership are committed together. Passwords are stored as Argon2id hashes and neither credential field appears in responses. Rotate a password using `PATCH /groups/{group_code}` with the new `password`. Existing memberships and valid targeted invitations remain usable.
+
+An `individual` group has an owner and at most one other current participant. Either a client or a coach can fill that place. The group never has managers or ownership transfers. An ordinary departure or removal frees the place. A `group` allows multiple ordinary members and delegated managers. Any coach who enters through a password or invitation starts as an ordinary member in either format.
+
+An entitled coach has an active account, the persisted coach role and a current Coach Membership. The start of its interval is inclusive and expiration is exclusive. Action permissions apply within the selected group.
+
+| Action in an open group | Who can do it |
+| --- | --- |
+| Create a group | Entitled coach |
+| Join an eligible group | Active account with the password or a pending targeted invitation |
+| Read detail and roster, or read and post chat | Current member |
+| Leave | Current non-owner member |
+| Edit name or description, rotate password, invite, list or revoke invitations, remove ordinary members | Entitled owner or manager |
+| Grant or revoke delegation | Entitled owner of a `group`. Grant to a current ordinary member who is an entitled coach. |
+| Transfer ownership | Entitled owner of a `group`. The current member receiving ownership must be an entitled coach. |
+| Archive | Owner, including after Coach Membership expiration |
+
+A successful transfer keeps both memberships current. The former owner becomes a manager and the recipient becomes the owner. Refresh the detail and roster after changing roles. Manager rights apply only to the group in which they were granted. Owners and managers keep their stored assignments when Coach Membership expires. Group participation continues, administrative capabilities turn off, and renewal restores eligible management rights.
+
+Group detail includes `permissions` with `can_edit`, `can_rotate_password`, `can_invite`, `can_manage_members`, `can_delegate`, `can_transfer_ownership`, `can_archive`, `can_leave` and `can_send_message`. Use the roster's target-specific capabilities to display actions on each person. A general capability permits the workflow, while the roster identifies which targets are currently eligible. A mutation always checks current permissions again.
+
+For delegation, load `GET /groups/{group_code}/members`. Each entry includes `user`, the current `role`, `joined_at` and target-specific `permissions`. Use `can_remove`, `can_grant_manager`, `can_revoke_manager` and `can_transfer_ownership` from the row to display actions. Send `PATCH /groups/{group_code}/members/{user_code}` with `{"is_manager":true}` to grant delegation or `{"is_manager":false}` to revoke it. To transfer ownership, send this body to `POST /groups/{group_code}/transfer-ownership`.
+
+```json
+{
+  "user_code": "usr_b94a22890c91404a958beb73353bc857"
+}
+```
+
+### Invite a user and respond
+
+An entitled owner or manager can invite an active user who shares their complete user code. Send this body to `POST /groups/{group_code}/invites`.
+
+```json
+{
+  "user_code": "usr_b94a22890c91404a958beb73353bc857"
+}
+```
+
+The management view lists invitations through `GET /groups/{group_code}/invites`. The recipient opens their inbox with `GET /users/me/group-invites`, including past invitations. The invitation includes its numeric `id`, a limited group summary, sender and recipient summaries, `state`, `created_at`, `expires_at` and `resolved_at`. An unresolved invitation can be acted on for seven days after creation. Eligibility ends at the expiry time.
+
+| Transition from `pending` | Event |
+| --- | --- |
+| `accepted` | Named recipient accepts and is admitted, or joins with the group password while the invitation is live. |
+| `declined` | Named recipient declines. |
+| `revoked` | Authorized group management revokes it, or the owner archives the group while the invitation is live. |
+| `expired` | The expiry time has passed. Lists show this effective state even before a write records the resolution. |
+
+The recipient posts to `/group-invites/{invite_id}/accept` to enter without a password, or to `/group-invites/{invite_id}/decline` to decline. Accept returns the new member's group detail. A current invitation cannot bypass the individual capacity limit or add a duplicate membership. If a valid invitation loses a race for the last place, the API returns `409` and the invitation remains pending until another event resolves it. Group management can send `DELETE /group-invites/{invite_id}` to revoke a pending invitation.
+
+Only one pending invitation can exist for the same recipient and group at a time. A duplicate request returns `409` while the first invitation remains valid. Existing members also yield `409` on issue. Expiry allows a fresh invitation, and a resolved invitation cannot be used again. The first valid accept or revoke under the group lock determines the outcome. Another attempt receives `409`; reload the inbox and My Groups to show the committed result. A different recipient receives `404`. Expiring a manager's Coach Membership suspends their invitation management, while existing invitations continue through their own lifecycle.
+
+### Read and send chat messages
+
+A current member opens chat with `GET /groups/{group_code}/messages?limit=20`. The API returns up to the latest 20 messages, ordered by ascending ID for display. Send `before_id=<oldest-id>` to page backward and prepend that page. In either history mode, `has_more=true` indicates earlier messages. Send `after_id=<newest-id>` to poll forward and append that page. Both cursors exclude the given ID, so a client should preserve separate oldest and newest IDs. Send at most one cursor per request.
+
+When a forward response has `has_more=true`, immediately request another page with `after_id` set to the last ID in that response. Continue until `has_more=false`. When the page is empty, keep the current high-water mark. If the initial chat is empty and there is no cursor, poll the initial endpoint until the first page arrives. IDs can have gaps. Treat them as cursors and use the exact returned ID rather than incrementing it. Reads and sends are authorized on every request. Sends to the same group are serialized before IDs are allocated, so a later commit cannot appear behind a cursor advanced by an earlier poll.
+
+Send `POST /groups/{group_code}/messages` with `{"body":"I finished the first set."}`. The body is trimmed plain text, 1–4,000 characters, and is rendered as text in the frontend. A chat read can return this page.
+
+```json
+{
+  "items": [
+    {
+      "id": 18,
+      "created_at": "2026-12-09T12:05:00Z",
+      "body": "I finished the first set.",
+      "author": {
+        "public_code": "usr_b94a22890c91404a958beb73353bc857",
+        "first_name": "Grace",
+        "last_name": "Hopper"
+      }
+    }
+  ],
+  "limit": 20,
+  "has_more": false
+}
+```
+
+The cursor can range from 1 through 9223372036854775807. The page size defaults to 20 and supports 1–100. A `204` leave or removal, or a `404` on a later poll, ends chat access. Archived groups keep chat history readable while the caller remains a member and return `409` on sends.
+
+### Archive and leave
+
+Use `POST /groups/{group_code}/archive` as owner. An archived group leaves discovery and closes new joins, invitation acceptance, management mutations and message sends. Existing members can still load it from My Groups and read the roster and chat. An archived group keeps its owner. A non-owner can leave even after archiving. Leaving or removal ends the current membership interval immediately and removes the group from My Groups, including access to archived history. A later successful join to an open group creates a new interval. On a private group `404`, close the private view and reload My Groups.
+
+### Endpoint reference
+
+All rows can return `401`. Paths with code or pagination parameters and operations with request bodies can return `422`.
+
+| Method and path | Caller | Success and other errors |
+| --- | --- | --- |
+| `GET /users/me/groups` | Signed-in user | `200` detail page |
+| `GET /groups/search` | Signed-in user | `200` discovery page |
+| `POST /groups` | Entitled coach | `201` detail, `403` entitlement |
+| `GET /groups/{group_code}` | Current member | `200` detail, `404` missing or private |
+| `PATCH /groups/{group_code}` | Entitled owner or manager | `200` detail, `403` permission, `404` missing or private, `409` archived |
+| `POST /groups/{group_code}/archive` | Owner | `200` detail, `403` permission, `404` missing or private, `409` archived |
+| `POST /groups/{group_code}/join` | Signed-in user with password | `200` detail, `403` wrong password, `404` missing, `409` duplicate, full or archived |
+| `POST /groups/{group_code}/leave` | Current non-owner member | `204`, `404` missing or private, `409` owner |
+| `GET /groups/{group_code}/members` | Current member | `200` roster page, `404` missing or private |
+| `PATCH /groups/{group_code}/members/{user_code}` | Entitled owner of a group format | `200` updated roster entry, `403` permission, `404` missing group or member, `409` ineligible target or archive |
+| `DELETE /groups/{group_code}/members/{user_code}` | Entitled owner or manager removing ordinary member | `204`, `403` permission or protected target, `404` missing group or member, `409` archived |
+| `POST /groups/{group_code}/transfer-ownership` | Entitled owner of a group format | `200` detail as former owner, `403` permission, `404` missing group or member, `409` ineligible target or archive |
+| `POST /groups/{group_code}/invites` | Entitled owner or manager | `201` invitation, `403` permission, `404` missing group or recipient, `409` duplicate, existing member or archived |
+| `GET /groups/{group_code}/invites` | Entitled owner or manager | `200` invitation page, `403` permission, `404` missing or private, `409` archived |
+| `GET /users/me/group-invites` | Signed-in recipient | `200` inbox page |
+| `POST /group-invites/{invite_id}/accept` | Named recipient | `200` group detail, `404` missing or other recipient, `409` resolved, full, duplicate membership or archived |
+| `POST /group-invites/{invite_id}/decline` | Named recipient | `200` invitation, `404` missing or other recipient, `409` invitation no longer pending |
+| `DELETE /group-invites/{invite_id}` | Entitled owner or manager of the invitation's group | `204`, `403` permission, `404` missing or private, `409` resolved or archived |
+| `GET /groups/{group_code}/messages` | Current member | `200` cursor page, `404` missing or private |
+| `POST /groups/{group_code}/messages` | Current member of open group | `201` message, `404` missing or private, `409` archived |
+
+### List pagination and errors
+
+My Groups, search, roster and invitation pages echo `limit` and `offset` and return `items` and `has_more`. The default limit is 20, the allowed range is 1–100, and the default offset is 0. Request `offset + limit` for the next page when `has_more` is true. My Groups and discovery sort by ascending group ID. The roster sorts by ascending internal user ID. Both invitation lists sort newest first by invitation ID. Send public codes when selecting a group or a roster member.
+
+An omitted or invalid token, including an inactive account, returns `401` with the Bearer challenge. Invalid inputs return `422` and a list of validation issues under `detail`. Other errors use a string `detail`. Treat `403` as an authorization or password failure, `404` as a missing or inaccessible resource, and `409` as a conflict with current state. Reload the affected views after a conflict because another request may have changed capacity, group status, a role or an invitation.
+
+### Migration review
+
+The coaching groups chain follows calendar revision `20261206_0001`. Revisions `20261209_0001` through `20261209_0004` add user codes, groups and membership intervals, invitations, and messages. The first revision backfills codes for existing users. Downgrading to the calendar revision drops those codes and all group data, including membership intervals and chat. Existing IDs and calendar data are retained. Upgrading again after a downgrade generates replacement user codes.
+
+From the repository root, an authorized deployment can inspect the migration and recorded revision and then apply the feature head through the running backend service.
+
+```powershell
+docker compose exec backend python -m alembic heads
+docker compose exec backend python -m alembic current
+docker compose exec backend python -m alembic upgrade 20261209_0004
+docker compose exec backend python -m alembic current
+```
+
+For local verification, use a disposable PostgreSQL instance and set both application and migration targets explicitly, with a separate `TEST_DATABASE_URL` where required by the integration fixtures.
 
 ## Tests and code quality
 

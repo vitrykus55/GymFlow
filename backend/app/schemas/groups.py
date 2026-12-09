@@ -13,6 +13,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.json_schema import SkipJsonSchema
 
 from app.core.public_codes import (
     GROUP_CODE_PATTERN,
@@ -21,6 +22,21 @@ from app.core.public_codes import (
     normalize_public_code,
 )
 from app.models.coaching_group import GroupFormat
+
+EXAMPLE_GROUP_CODE = "grp_4af18cdc782e4d97801e3446b7b31f5c"
+EXAMPLE_USER_CODE = "usr_14f2089aa36d4e1a8b0213f498ae60bc"
+_EXAMPLE_OWNER = {
+    "public_code": EXAMPLE_USER_CODE,
+    "first_name": "Ada",
+    "last_name": "Lovelace",
+}
+_EXAMPLE_GROUP = {
+    "public_code": EXAMPLE_GROUP_CODE,
+    "name": "Pull-up practice",
+    "description": "Small group coaching",
+    "format": "group",
+    "owner": _EXAMPLE_OWNER,
+}
 
 GroupCode = Annotated[
     str, StringConstraints(pattern=GROUP_CODE_PATTERN), BeforeValidator(normalize_public_code)
@@ -70,6 +86,19 @@ class GroupRequest(BaseModel):
 
 
 class CreateGroupRequest(GroupRequest):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "name": "Pull-up practice",
+                    "description": "Small group coaching",
+                    "format": "group",
+                    "password": "<group-password>",
+                }
+            ]
+        }
+    )
+
     name: GroupName
     description: GroupDescription | None = None
     format: GroupFormat
@@ -77,9 +106,22 @@ class CreateGroupRequest(GroupRequest):
 
 
 class UpdateGroupRequest(GroupRequest):
-    name: GroupName | None = None
-    description: GroupDescription | None = None
-    password: GroupPassword | None = None
+    model_config = ConfigDict(
+        json_schema_extra={
+            "minProperties": 1,
+            "examples": [{"name": "Pull-up practice"}, {"password": "<new-group-password>"}],
+        }
+    )
+
+    name: GroupName | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None, description="Omit to keep the current name."
+    )
+    description: GroupDescription | None = Field(
+        default=None, description="Send null to clear the description."
+    )
+    password: GroupPassword | SkipJsonSchema[None] = Field(
+        default_factory=lambda: None, description="Omit to keep the current password."
+    )
 
     @field_validator("name", "password")
     @classmethod
@@ -96,14 +138,22 @@ class UpdateGroupRequest(GroupRequest):
 
 
 class JoinGroupRequest(GroupRequest):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"password": "<group-password>"}]})
+
     password: GroupPassword
 
 
 class ChangeManagerRequest(GroupRequest):
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{"is_manager": True}, {"is_manager": False}]}
+    )
+
     is_manager: bool = Field(strict=True)
 
 
 class TransferOwnershipRequest(GroupRequest):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"user_code": EXAMPLE_USER_CODE}]})
+
     user_code: UserCode
 
 
@@ -114,9 +164,14 @@ class GroupRole(StrEnum):
 
 
 class PublicUserSummary(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(
+        from_attributes=True, json_schema_extra={"examples": [_EXAMPLE_OWNER]}
+    )
 
-    public_code: str
+    public_code: str = Field(
+        description="Immutable public user code.",
+        json_schema_extra={"pattern": USER_CODE_PATTERN},
+    )
     first_name: str
     last_name: str
 
@@ -124,7 +179,10 @@ class PublicUserSummary(BaseModel):
 class GroupCard(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    public_code: str
+    public_code: str = Field(
+        description="Immutable public group code.",
+        json_schema_extra={"pattern": GROUP_CODE_PATTERN},
+    )
     name: str
     description: str | None
     format: GroupFormat
@@ -132,7 +190,11 @@ class GroupCard(BaseModel):
 
 
 class GroupDiscoveryCard(GroupCard):
-    can_join: bool
+    model_config = ConfigDict(
+        json_schema_extra={"examples": [{**_EXAMPLE_GROUP, "can_join": True}]}
+    )
+
+    can_join: bool = Field(description="Whether the caller currently has a place to join.")
 
 
 class GroupPermissions(BaseModel):
@@ -148,8 +210,33 @@ class GroupPermissions(BaseModel):
 
 
 class GroupDetail(GroupCard):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    **_EXAMPLE_GROUP,
+                    "role": "owner",
+                    "archived_at": None,
+                    "created_at": "2026-12-09T12:00:00Z",
+                    "updated_at": "2026-12-09T12:00:00Z",
+                    "permissions": {
+                        "can_edit": True,
+                        "can_rotate_password": True,
+                        "can_invite": True,
+                        "can_manage_members": True,
+                        "can_delegate": True,
+                        "can_transfer_ownership": True,
+                        "can_archive": True,
+                        "can_leave": False,
+                        "can_send_message": True,
+                    },
+                }
+            ]
+        }
+    )
+
     role: GroupRole
-    archived_at: datetime | None
+    archived_at: datetime | None = Field(description="Null while the group is open.")
     created_at: datetime
     updated_at: datetime
     permissions: GroupPermissions
