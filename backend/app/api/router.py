@@ -9,6 +9,7 @@ from app.api.routes import (
     health,
     membership_types,
     memberships,
+    programs,
     users,
 )
 
@@ -22,4 +23,5 @@ api_router.include_router(group_messages.router)
 api_router.include_router(health.router)
 api_router.include_router(membership_types.router)
 api_router.include_router(memberships.router)
+api_router.include_router(programs.router)
 api_router.include_router(users.router)
