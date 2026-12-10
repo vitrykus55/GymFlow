@@ -80,7 +80,7 @@ docker compose up --build backend
 
 The development stack publishes the Backend on `localhost:8000` and the Frontend on `localhost:3000`. Swagger UI is at <http://localhost:8000/docs>. Stop the stack with `docker compose down`.
 
-`docker-compose.prod.yml` is a separate production-like stack. It starts Backend, Frontend, and a PostgreSQL 17 container; the database is internal to the Compose network and is not published to a host port. It uses the `POSTGRES_*` variables rather than Neon. It is not required for ordinary local backend development.
+`docker-compose.prod.yml` runs the Backend, Frontend, workout scheduler, and PostgreSQL 17. Its internal PostgreSQL service uses the `POSTGRES_*` settings and has no published host port. See [running the workout scheduler](#running-the-workout-scheduler) for migration and startup commands.
 
 ## Database and Alembic migrations
 
@@ -157,6 +157,7 @@ Any signed-in active user can manage their own personal workouts.
 | --- | --- |
 | `POST /workouts` | `201` with the stored workout |
 | `GET /events?from=...&to=...` | `200` with an array of matching events |
+| `GET /workouts/{id}` | `200` with one visible event and its permissions |
 | `PATCH /workouts/{id}` | `200` with the stored workout |
 | `DELETE /workouts/{id}` | `204` with an empty body |
 
@@ -187,12 +188,359 @@ The result is ordered by `starts_at`, then `id`. A week with no matching workout
 Each event includes the same `id`, `created_by_user_id`, `title`, `description`, `starts_at`,
 `ends_at`, `created_at`, and `updated_at` as the write responses, plus `kind: "planned_workout"`
 and the server-computed `can_edit` and `can_delete` flags. Use the flags to show editing controls.
-The API independently checks the creator on each update and delete.
+The API rechecks the same permissions on each update and delete. The read routes only return
+stored events. Generated workouts include [program provenance](#edit-or-skip-one-workout).
 
-Missing or invalid credentials return `401`. PATCH and DELETE return `404` for missing workouts
-and workouts owned by someone else. Invalid inputs return `422`, including extra fields such as
-`created_by_user_id` and `can_edit`, invalid intervals, and ranges where `from >= to`.
+Missing or invalid credentials return `401`. Invisible or missing workouts return `404`.
+Updating or deleting a visible read-only workout returns `403`. Invalid inputs return `422`,
+including extra fields such as `created_by_user_id` and `can_edit`, invalid intervals, and ranges
+where `from >= to`.
 Swagger UI at `/docs` shows the request and response schemas.
+
+## Workout programs
+
+A template is a private reusable training pattern. Activation copies its name, description, cycle
+length, and ordered items into an independent assignment for your personal calendar or one
+coaching group. An assignment has its own version, phase, IANA time zone, status, and calendar
+workouts. Each repetition of an item produces a separate numeric workout ID, shared by everyone
+who can see the same group event.
+
+Get an access token from `POST /api/v1/auth/login` and send `Authorization: Bearer <access_token>`
+on every request. Swagger UI at `/docs` exposes the workout programs, program assignments, and
+calendar schemas. All paths in the workflow tables below start with `/api/v1`.
+
+### Create, edit, and preview a template
+
+| Method and path | Request | Success response |
+| --- | --- | --- |
+| `GET /workout-programs` | `limit`, `offset` | `200` template page including archives |
+| `POST /workout-programs` | Name, optional description, `cycle_days`, ordered `items` | `201` template |
+| `GET /workout-programs/{program_code}` | Public program code | `200` template |
+| `PUT /workout-programs/{program_code}` | Complete template pattern and `expected_version` | `200` edited template |
+| `POST /workout-programs/{program_code}/archive` | `{"expected_version": 2}` | `200` archived template |
+| `POST /workout-programs/{program_code}/preview` | `anchor_date`, `time_zone`, optional `cycles` | `200` nominal preview |
+
+Send the following body to create a Monday, Tuesday, and Friday split.
+
+```json
+{
+  "name": "Weekly strength split",
+  "description": "Three lifting days each week",
+  "cycle_days": 7,
+  "items": [
+    {"day": 1, "local_start": "06:30", "duration_minutes": 60, "title": "Leg day", "description": "Squat and Romanian deadlift"},
+    {"day": 2, "local_start": "18:15", "duration_minutes": 70, "title": "Chest day", "description": "Bench press and incline dumbbell press"},
+    {"day": 5, "local_start": "20:00", "duration_minutes": 40, "title": "Arm day", "description": "Curls and triceps extensions"}
+  ]
+}
+```
+
+The template response returns the submitted pattern with UUID `item_key` values, immutable
+`public_code` in the form `prg_` plus 32 lowercase hex digits, `version` starting at 1, and
+`created_at`, `updated_at`, and nullable `archived_at`. Retain each existing item's `item_key`
+when editing or reordering. Omit the key to add a new item. An omitted item is removed by the
+full replacement. Archival prevents future activation and editing. Existing assignments keep
+their own snapshots and schedules. Owners can still read and preview an archived template.
+
+Cycles support 1–366 calendar days and 1–128 items. A day number is one-based and must fit
+the selected cycle. Multiple items can share a day and empty days are rest days. Local start
+times use a wall-clock string like `"18:15"` without an offset. Durations are whole elapsed
+minutes from 1 to 1,440. Names and titles are trimmed and must contain 1–120 characters.
+Descriptions accept plain text up to 5,000 characters or `null`.
+
+For a two-cycle template preview, send
+`{"anchor_date":"2026-12-14","time_zone":"Europe/Warsaw","cycles":2}`. Use an IANA zone and an
+ISO calendar date within 1900–9990. Preview supports 1–4 cycles and defaults to 1. Its response
+includes `horizon_start`, `horizon_end_exclusive`, and `slots` with `item_key`, zero-based
+`cycle_index`, `nominal_date`, `nominal_starts_at`, `nominal_ends_at`, `title`, and `description`.
+Preview returns candidates starting at or after the preview instant and creates no calendar rows.
+
+### Activate and inspect a schedule
+
+| Method and path | Request | Success response |
+| --- | --- | --- |
+| `POST /program-assignments` | `program_code`, `anchor_date`, `time_zone`, optional `group_code` | `201` assignment snapshot |
+| `GET /program-assignments` | `limit`, `offset`, optional `status` | `200` visible assignment page |
+| `GET /groups/{group_code}/program-assignments` | `limit`, `offset`, optional `status` | `200` assignment page for that group |
+| `GET /program-assignments/{assignment_id}` | Numeric assignment ID | `200` assignment snapshot |
+| `GET /program-assignments/{assignment_id}/preview` | Optional `cycles` query parameter from 1–4 | `200` effective schedule preview |
+
+To activate the weekly template for yourself, submit its code and schedule to
+`POST /program-assignments`.
+
+```json
+{
+  "program_code": "prg_962f7e3c34384bc58d5d176a5b017bd8",
+  "anchor_date": "2026-12-14",
+  "time_zone": "Europe/Warsaw"
+}
+```
+
+For example, the personal assignment created on Monday before its first start can return the
+following snapshot.
+
+```json
+{
+  "id": 41,
+  "assigned_by_user_id": 7,
+  "source_version": 1,
+  "name": "Weekly strength split",
+  "description": "Three lifting days each week",
+  "cycle_days": 7,
+  "items": [
+    {"item_key": "733d577c-ac00-439f-a59b-746d13e10be3", "day": 1, "local_start": "06:30:00", "duration_minutes": 60, "title": "Leg day", "description": "Squat and Romanian deadlift"},
+    {"item_key": "fbbeab3a-af0a-4b6a-9e03-ea9910e7caee", "day": 2, "local_start": "18:15:00", "duration_minutes": 70, "title": "Chest day", "description": "Bench press and incline dumbbell press"},
+    {"item_key": "98109196-aca4-4473-9892-006340c20dea", "day": 5, "local_start": "20:00:00", "duration_minutes": 40, "title": "Arm day", "description": "Curls and triceps extensions"}
+  ],
+  "anchor_date": "2026-12-14",
+  "time_zone": "Europe/Warsaw",
+  "status": "active",
+  "version": 1,
+  "activated_at": "2026-12-14T04:00:00Z",
+  "updated_at": "2026-12-14T04:00:00Z",
+  "paused_at": null,
+  "ended_at": null,
+  "target": {"kind": "personal", "user_id": 7},
+  "permissions": {"can_manage": true}
+}
+```
+
+To activate for a group instead, include the group's public code in the request.
+
+```json
+{
+  "program_code": "prg_962f7e3c34384bc58d5d176a5b017bd8",
+  "group_code": "grp_7066b1975de3462ca263b570056096ea",
+  "anchor_date": "2026-12-14",
+  "time_zone": "Europe/Warsaw"
+}
+```
+
+The group response has its own `id` and uses
+`"target":{"kind":"group","group_code":"grp_7066b1975de3462ca263b570056096ea","group_name":"Strength team"}`.
+Creating it schedules that group only. A group can also use its own assignment from a template
+already assigned to another group or to the coach personally. Each template and target pair allows
+one ongoing assignment. Both `active` and `paused` count as ongoing. End the old assignment before
+activating a fresh one for the same pair.
+
+Personal use is available to every signed-in active user. Group activations require an open group,
+ownership of the source template, and current management rights in that group. Owners and delegated
+managers need an active Coach Membership and the coach role to manage the group schedule. Current
+ordinary members can read the group snapshot and preview with `permissions.can_manage: false`.
+The original author keeps attribution only. Leaving the group removes that author's access to the
+assignment. Entitlement expiry immediately removes management permission, while generation continues.
+An entitled current manager can maintain the snapshot using the assignment ID. Assignment responses
+supply the full pattern and source version for group members.
+
+Both assignment lists and the template list return `{"items":[],"limit":20,"offset":0,"has_more":false}`
+when empty at the defaults. The allowed limit is 1–100. Request the next page with `offset + limit`
+when `has_more` is true. Assignment status filters accept `active`, `paused`, and `ended`.
+
+Assignment previews add `preview_start` and `preview_end_exclusive` to the same horizon fields
+as template previews. Slots include `schedule_epoch`, `status`, nullable `workout_id`, nullable
+`effective_starts_at` and `effective_ends_at`, and `overrides` with `time`, `title`, and
+`description` flags. A `projected` slot has nominal times and no workout ID. A `scheduled`
+slot has the effective interval and persisted workout ID. Hidden, skipped, and retired slots
+have no effective interval in the preview. A moved workout can also appear by its effective date.
+The preview includes up to 512 moved-in records, and membership visibility applies to group rows
+with stored workouts.
+
+### Edit or skip one workout
+
+Fetch the normal calendar range from `GET /calendar/events?from=...&to=...`. For the example,
+the leg-day event can look like this before a drag.
+
+```json
+{
+  "id": 301,
+  "created_by_user_id": 7,
+  "title": "Leg day",
+  "description": "Squat and Romanian deadlift",
+  "starts_at": "2026-12-14T05:30:00Z",
+  "ends_at": "2026-12-14T06:30:00Z",
+  "created_at": "2026-12-14T04:00:00Z",
+  "updated_at": "2026-12-14T04:00:00Z",
+  "program": {
+    "assignment_id": 41,
+    "group_code": null,
+    "schedule_epoch": 1,
+    "item_key": "733d577c-ac00-439f-a59b-746d13e10be3",
+    "cycle_index": 0,
+    "nominal_date": "2026-12-14",
+    "nominal_starts_at": "2026-12-14T05:30:00Z",
+    "nominal_ends_at": "2026-12-14T06:30:00Z",
+    "overrides": {"time": false, "title": false, "description": false}
+  },
+  "kind": "planned_workout",
+  "can_edit": true,
+  "can_delete": true
+}
+```
+
+Standalone workout responses omit `program`. Program events supply it with a nullable
+`group_code`. `starts_at` and `ends_at` are the effective UTC interval used by calendar range
+queries. Request `GET /calendar/workouts/301` for this event by ID.
+
+To drag this workout only, send
+`{"starts_at":"2026-12-16T18:00:00+01:00","ends_at":"2026-12-16T19:00:00+01:00"}`
+to `PATCH /calendar/workouts/301`. The `200` response is the updated workout with ID 301,
+UTC effective times `17:00Z` and `18:00Z` on December 16, and `program.overrides.time: true`.
+Its nominal times stay unchanged. A PATCH with `{"title":"Leg day and core"}` changes the title
+only. Send `{"description":null}` to clear the description. The server validates the resulting
+start and end even if PATCH supplies only one boundary. A drag can move outside the horizon
+or overlap another workout, including a different repetition of the same item.
+
+To skip just this repetition, call `DELETE /calendar/workouts/301`. A successful skip returns
+`204` with an empty body. The durable skip eliminates the event from calendar reads and appears
+in the assignment preview when its slot is in scope. Generation and phase shifts honor the
+skip. Deleting a standalone workout removes its row.
+
+Current eligible group managers edit or skip the same group workout on behalf of all members.
+Use `can_edit` and `can_delete` for both personal and shared workouts. Visible workouts from a
+paused or ended assignment, an old cadence, or a removed pattern item are read-only.
+
+Group events use effective times and half-open membership intervals. A current member sees
+upcoming events and an event in progress at joining. After leaving or removal, a former member
+can see completed events whose intervals overlapped an actual membership interval. A workout
+ending at the join instant or starting at the leave instant has no overlap with that boundary.
+Rejoining can restore future visibility and still returns each workout once. Archiving the group
+ends its schedules in the same transaction and removes future group events. The owner can archive
+using the existing group permission even after Coach Membership expires.
+
+### Change the entire assignment
+
+| Method and path | Request | Effect |
+| --- | --- | --- |
+| `PUT /program-assignments/{assignment_id}` | Complete name, description, cycle length, and item pattern with `expected_version` | Reconcile the independent snapshot |
+| `POST /program-assignments/{assignment_id}/shift` | `{"days":1,"expected_version":4}` | Shift the anchor by one local calendar day |
+| `POST /program-assignments/{assignment_id}/pause` | `{"expected_version":5}` | Active → paused |
+| `POST /program-assignments/{assignment_id}/resume` | `{"expected_version":6}` | Paused → active |
+| `POST /program-assignments/{assignment_id}/end` | `{"expected_version":7}` | Active or paused → ended |
+
+Successful changes return `200` with the assignment snapshot and its incremented `version`.
+A shift accepts a nonzero signed whole number of days from −366 to 366. A positive shift moves
+the phase later. For a three-day program with starts on December 10, 13, and 16, a one-day shift
+before the first start schedules December 11, 14, and 17. Started and completed events keep their
+effective times, including an event dragged into the past from a future nominal slot. Ordinary
+upcoming occurrences follow the phase and reuse their workout IDs when they remain visible.
+Manually moved occurrences keep their chosen times even if their nominal dates have passed.
+Content-only overrides follow the new time and keep the fields the user changed. Skipped
+repetitions stay skipped. Negative shifts do not create retrospective workouts.
+
+Pause hides future workouts and stops generation. Resume uses the current phase and horizon and
+does not backfill the paused period. A hidden manually moved workout can reappear at its chosen
+time if it is still upcoming when the assignment resumes. Started and completed events that
+were visible at the pause remain in history.
+
+Keep the UUID of an item to edit it in place. The database identifies an occurrence by
+`(assignment_id, schedule_epoch, item_key, cycle_index)`. Reordering items or shifting a schedule
+keeps that identity. Removing an item retires its upcoming records and exceptions. Replacing it
+with a new UUID creates fresh slots. Changing cycle length increments the cadence epoch, retires
+upcoming old-epoch records and exceptions, and calculates upcoming slots in the new cadence.
+Previously started and completed workouts remain visible where eligible. The assignment's IANA
+time zone is established at activation. End is terminal and retires future events.
+
+Send the version from the latest assignment detail or command response. Replaying a successful
+shift with the same version returns `409` and cannot shift twice. A stale request for version 4
+after a successful shift to version 5 returns `{"detail":"Version conflict. Current version is 5."}`.
+Reload the assignment before retrying. Other `409` cases include duplicate activation, archived
+template or group where an open resource is required, and invalid lifecycle transitions.
+`401` indicates an invalid or absent token, `403` insufficient rights on a visible target,
+and `404` an inaccessible or missing resource. Invalid inputs such as a zero shift, unknown
+item key, or malformed time return `422`. Domain errors have a string `detail`, while schema
+validation can return a list of issues in `detail`.
+
+### How the recurring calendar fills
+
+Cycle day 1 is the anchor date, and the next cycle starts exactly `cycle_days` local calendar days
+later. A six-day cycle with items on days 1 and 3 includes the three rest days at its end. Its
+items repeat on calendar days 7 and 9.
+
+Preview, activation, reconciliation, and the worker resolve the same nominal slot. Recurrence
+uses the assignment's local wall-clock start. In `Europe/Warsaw`, a spring-forward time inside
+the gap advances by the gap length so 02:30 becomes 03:30. When 02:30 occurs twice in the fall,
+the earlier instant is selected. Duration is elapsed time added to the UTC start and can carry
+the workout into the next local date.
+
+On local date D, the worker considers nominal starts from D inclusive to D plus one cycle exclusive.
+On December 10, a three-day cycle covers December 10–12. December 13 enters the window on
+December 11. In the weekly activation example, only December 14–20 are in the initial horizon.
+The December 21 leg workout gets its own ID when it enters the window on December 15. A workout
+may end outside the horizon. An anchor beyond today's window is valid and starts generating
+when it enters range. Activation and recovery fill eligible upcoming starts. Previously stored
+history survives downtime, and missing past starts are left unfilled.
+
+### Frontend walkthrough
+
+1. Use the `prg_…` program code to edit, archive, preview, or activate a private template.
+2. Use the numeric assignment ID to load its snapshot, show effective previews, edit its pattern,
+   pause, resume, end, or shift the schedule. Submit the latest assignment version for changes.
+   For a group member, open the snapshot from the group's assignment list.
+3. Use each numeric workout ID for calendar drag, content edits, and single-occurrence skip.
+   Use the event's `program.assignment_id` to open the corresponding schedule. Calendar controls
+   can label the three paths “Edit this workout”, “Skip this occurrence”, and “Shift schedule”.
+
+### Running the workout scheduler
+
+The dedicated process runs a pass at startup and waits 60 seconds between passes. Each pass
+pages through active assignments in batches of 100 by default. Per-assignment transactions
+commit the workout and its occurrence together. Locked assignments defer to a later pass.
+Failures roll back that assignment and the pass continues. The process logs summary counts and
+exception types. A one-shot pass exits nonzero on failures.
+
+For a local run from `backend/`, set and confirm `DATABASE_URL` first. The worker uses that same
+application database setting. Apply migrations with the intended `DATABASE_URL_UNPOOLED`
+setting, which takes precedence for Alembic when present.
+
+```powershell
+python -m app.workout_scheduler --once
+python -m app.workout_scheduler --interval-seconds 5 --batch-size 50
+```
+
+The development Compose worker is opt-in. Point the development stack at disposable PostgreSQL
+before explicitly starting the worker with `docker compose --profile scheduler up -d workout-scheduler`.
+
+For the production Compose stack, run the following from the repository root with the deployment's
+`POSTGRES_*` settings and JWT secret in the environment. The backend image serves both processes.
+Apply migrations before starting the scheduler for the first time.
+
+```powershell
+docker compose -f docker-compose.prod.yml up -d --wait db
+docker compose -f docker-compose.prod.yml build backend
+docker compose -f docker-compose.prod.yml run --rm backend python -m alembic heads
+docker compose -f docker-compose.prod.yml run --rm backend python -m alembic current
+docker compose -f docker-compose.prod.yml run --rm backend python -m alembic upgrade head
+docker compose -f docker-compose.prod.yml run --rm backend python -m alembic current
+docker compose -f docker-compose.prod.yml up -d workout-scheduler
+docker compose -f docker-compose.prod.yml run --rm workout-scheduler python -m app.workout_scheduler --once
+docker compose -f docker-compose.prod.yml ps workout-scheduler
+docker compose -f docker-compose.prod.yml logs --tail=50 workout-scheduler
+```
+
+The scheduler has no published port and runs independently of the API workers. Check the
+`scanned`, `processed`, `created`, `deferred`, and `failed` totals in its pass log.
+Repeated passes can legitimately report zero new workouts. A recurring run can be verified against
+disposable PostgreSQL by starting it with an active assignment whose first nominal start has just
+entered the window, checking for new rows from a separate session, and restarting it to confirm
+those IDs persist. This check needs no frontend or calendar request.
+
+### Program migrations and local verification
+
+The program chain extends coaching-group revision `20261209_0004`. Revisions `20261210_0001`
+through `20261210_0004` add templates and items, assignments, occurrences with a unique optional
+link from `planned_workouts`, and a group membership history index. Existing manual workout rows
+keep their IDs and creator-based access. Downgrading below occurrence support deletes generated
+workouts before dropping the link so older code cannot expose them as standalone personal events.
+It preserves manual rows.
+
+Before migration or scheduler checks, confirm the application and migration URLs resolve to the
+intended loopback PostgreSQL instance and that `TEST_DATABASE_URL` identifies a separate disposable
+database. Keep resolved credentials out of terminal output. From `backend/`, review an empty
+upgrade through head, then repeat against a database upgraded to `20261209_0004` and populated
+with a manual workout. After upgrading the populated database, verify the existing ID and calendar
+permissions, generate a workout, downgrade to `20261209_0004`, and upgrade to head again.
+Use `python -m pytest -m integration` for PostgreSQL acceptance tests and
+`docker compose config --quiet` to validate Compose interpolation without showing credentials.
 
 ## Coach memberships
 
@@ -223,8 +571,8 @@ Trusted application code in `app.services.memberships` provides these operations
 - `is_membership_active(...)` and `has_active_coach_membership(...)` check timestamps directly, so
   stale stored `active` status never grants access before periodic expiry processing runs.
 
-No scheduler is part of this backend. A future worker can call `expire_memberships(...)` regularly to
-keep statuses current, but authorization remains correct without it.
+Coach access is evaluated at request time, including the exact expiry boundary. Membership
+expiration processing is separate from workout scheduling.
 
 ### Simulated Coach purchases
 

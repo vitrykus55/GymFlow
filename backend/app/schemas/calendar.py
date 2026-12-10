@@ -112,6 +112,37 @@ class PlannedWorkoutResponse(BaseModel):
 
 
 class PlannedWorkoutEvent(PlannedWorkoutResponse):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "id": 204,
+                    "created_by_user_id": 17,
+                    "title": "Leg day",
+                    "description": "Squats and split squats",
+                    "starts_at": "2026-12-18T18:00:00Z",
+                    "ends_at": "2026-12-18T19:15:00Z",
+                    "created_at": "2026-12-10T09:00:00Z",
+                    "updated_at": "2026-12-11T09:00:00Z",
+                    "kind": "planned_workout",
+                    "can_edit": False,
+                    "can_delete": False,
+                    "program": {
+                        "assignment_id": 31,
+                        "group_code": "grp_4af18cdc782e4d97801e3446b7b31f5c",
+                        "schedule_epoch": 1,
+                        "item_key": "7849316e-f1e6-4cc7-9e6d-571d2f2c3b9a",
+                        "cycle_index": 0,
+                        "nominal_date": "2026-12-14",
+                        "nominal_starts_at": "2026-12-14T17:00:00Z",
+                        "nominal_ends_at": "2026-12-14T18:15:00Z",
+                        "overrides": {"time": True, "title": False, "description": False},
+                    },
+                }
+            ]
+        }
+    )
+
     kind: Literal["planned_workout"] = Field(description="The calendar event type.")
     can_edit: bool = Field(description="Whether the signed-in user may edit this workout.")
     can_delete: bool = Field(description="Whether the signed-in user may delete this workout.")

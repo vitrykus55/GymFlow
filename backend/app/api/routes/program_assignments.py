@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Path, Query
+from fastapi import APIRouter, Body, Path, Query
 
 from app.api.routes.programs import (
     PROGRAM_AUTH,
@@ -11,7 +11,7 @@ from app.api.routes.programs import (
     ProgramRoute,
     program_errors,
 )
-from app.schemas.groups import GroupCode
+from app.schemas.groups import EXAMPLE_GROUP_CODE, GroupCode
 from app.schemas.program_assignments import (
     AssignmentCreate,
     AssignmentEdit,
@@ -22,7 +22,7 @@ from app.schemas.program_assignments import (
     AssignmentStatus,
     ShiftCommand,
 )
-from app.schemas.programs import VersionCommand
+from app.schemas.programs import EXAMPLE_PROGRAM_CODE, VersionCommand
 from app.services import program_assignments as assignments
 from app.services import program_lifecycle
 
@@ -47,6 +47,21 @@ ASSIGNMENT_WRITE_ERRORS = program_errors(
     missing=ASSIGNMENT_NOT_FOUND,
     conflict="The version is stale, or the assignment status does not allow this command.",
 )
+_PERSONAL_ACTIVATION = {
+    "program_code": EXAMPLE_PROGRAM_CODE,
+    "anchor_date": "2026-12-14",
+    "time_zone": "Europe/Warsaw",
+}
+_ACTIVATION_EXAMPLES = {
+    "personal": {
+        "summary": "Start the program in my calendar",
+        "value": _PERSONAL_ACTIVATION,
+    },
+    "group": {
+        "summary": "Start a shared program for one group",
+        "value": {**_PERSONAL_ACTIVATION, "group_code": EXAMPLE_GROUP_CODE},
+    },
+}
 
 
 @router.post(
@@ -59,9 +74,21 @@ ASSIGNMENT_WRITE_ERRORS = program_errors(
     ),
 )
 def activate_assignment(
-    request: AssignmentCreate, actor: Actor, db: Database
+    request: Annotated[AssignmentCreate, Body(openapi_examples=_ACTIVATION_EXAMPLES)],
+    actor: Actor,
+    db: Database,
 ) -> AssignmentResponse:
-    """Activate a snapshot of the caller's template for one personal calendar or group."""
+    """Activate a snapshot of the caller's template for one selected target.
+
+    Omit `group_code` for personal activation. A group activation requires an open group
+    and an owner or delegated manager with current Coach Membership. One shared workout
+    is created per occurrence. Each target can have one active or paused assignment of
+    the same template, with concurrent duplicates returning 409.
+
+    The calendar is filled for the current one-cycle horizon, starting no earlier than
+    activation and the anchor. A later anchor is valid. Use the returned assignment ID
+    for schedule commands and preview, and calendar workout IDs for individual changes.
+    """
     return assignments.activate_assignment(db, actor, request)
 
 
@@ -79,7 +106,11 @@ def list_assignments(
 
 @router.get("/{assignment_id}", responses=program_errors(missing=ASSIGNMENT_NOT_FOUND))
 def read_assignment(assignment_id: AssignmentId, actor: Actor, db: Database) -> AssignmentResponse:
-    """Read an independent assignment snapshot and the caller's effective permissions."""
+    """Read the schedule, target, status, version, and effective permissions.
+
+    Current group members can read the assignment snapshot. The source template remains
+    private to its owner. Group management requires the current group role and entitlement.
+    """
     return assignments.read_assignment(db, actor, assignment_id)
 
 
@@ -90,7 +121,15 @@ def preview_assignment(
     actor: Actor,
     db: Database,
 ) -> AssignmentPreview:
-    """Preview nominal slots, effective times and exceptions without changing the calendar."""
+    """Preview one to four cycles without changing the calendar.
+
+    The horizon is half-open and exactly one assignment cycle long, starting on the current
+    local date. The preview has its own exclusive end date and may cover a longer period.
+    Compare nominal and effective times to identify a move. A visible persisted workout
+    has a workout ID. Projected slots have no ID, and hidden, skipped, and retired slots
+    represent exceptions or lifecycle decisions. A moved workout can also appear by its
+    effective time when its nominal date lies outside the nominal range.
+    """
     return program_lifecycle.preview_assignment(db, actor, assignment_id, query.cycles)
 
 
@@ -98,7 +137,14 @@ def preview_assignment(
 def edit_assignment(
     assignment_id: AssignmentId, request: AssignmentEdit, actor: Actor, db: Database
 ) -> AssignmentResponse:
-    """Edit the assignment's independent pattern using its current version and item keys."""
+    """Replace the assignment snapshot using its current version.
+
+    Send every item to keep, reusing its `item_key` to preserve identity across reordering.
+    Omit the key for a new item. Removing an item retires its future occurrences and
+    exceptions. Changing the cycle length begins a new cadence revision and reconciles
+    future occurrences. Started workouts and completed history retain their times.
+    An item key outside this snapshot returns 422.
+    """
     return program_lifecycle.edit_assignment(db, actor, assignment_id, request)
 
 
@@ -106,7 +152,10 @@ def edit_assignment(
 def pause_assignment(
     assignment_id: AssignmentId, request: VersionCommand, actor: Actor, db: Database
 ) -> AssignmentResponse:
-    """Pause active generation and hide upcoming workouts while retaining exceptions."""
+    """Pause an active assignment and hide upcoming workouts while retaining exceptions.
+
+    A workout that has already started remains visible according to calendar permissions.
+    """
     return program_lifecycle.change_status(db, actor, assignment_id, request, "pause")
 
 
@@ -114,7 +163,11 @@ def pause_assignment(
 def resume_assignment(
     assignment_id: AssignmentId, request: VersionCommand, actor: Actor, db: Database
 ) -> AssignmentResponse:
-    """Resume a paused assignment at its existing phase and refill the current horizon."""
+    """Resume a paused assignment at its existing phase and refill the current horizon.
+
+    Starts that elapsed during the pause expire without backfill. Previously moved
+    workouts with effective starts still ahead resume at their chosen times.
+    """
     return program_lifecycle.change_status(db, actor, assignment_id, request, "resume")
 
 
@@ -122,15 +175,38 @@ def resume_assignment(
 def end_assignment(
     assignment_id: AssignmentId, request: VersionCommand, actor: Actor, db: Database
 ) -> AssignmentResponse:
-    """End generation permanently and remove future events from the calendar."""
+    """End an active or paused assignment, hide future events, and retain history.
+
+    Ending is terminal. A subsequent activation creates a new assignment.
+    """
     return program_lifecycle.change_status(db, actor, assignment_id, request, "end")
 
 
-@router.post("/{assignment_id}/shift", responses=ASSIGNMENT_WRITE_ERRORS)
+@router.post(
+    "/{assignment_id}/shift",
+    responses=ASSIGNMENT_WRITE_ERRORS
+    | {
+        409: {
+            **ASSIGNMENT_WRITE_ERRORS[409],
+            "content": {
+                "application/json": {
+                    "example": {"detail": "Version conflict. Current version is 5."}
+                }
+            },
+        }
+    },
+)
 def shift_assignment(
     assignment_id: AssignmentId, request: ShiftCommand, actor: Actor, db: Database
 ) -> AssignmentResponse:
-    """Shift the schedule by signed local calendar days using its current version."""
+    """Shift the selected assignment by 1 to 366 local calendar days in either direction.
+
+    Positive values move the cadence later. Calendar history is preserved, moved
+    occurrences retain their chosen times, content-only edits move with the cadence,
+    and skips remain skipped. A negative shift does not generate retrospective workouts.
+    Reusing the version from a successful request returns 409. Read the assignment again
+    before submitting a new shift.
+    """
     return program_lifecycle.shift_assignment(db, actor, assignment_id, request)
 
 

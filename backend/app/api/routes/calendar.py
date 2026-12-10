@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Response, status
+from fastapi import APIRouter, Body, Depends, HTTPException, Path, Query, Response, status
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy.orm import Session
 
@@ -32,7 +32,7 @@ router = APIRouter(
     responses={
         status.HTTP_401_UNAUTHORIZED: {
             "model": CalendarErrorResponse,
-            "description": "A valid Bearer access token is required.",
+            "description": "Send an active user's access token in the Authorization Bearer header.",
         }
     },
 )
@@ -49,6 +49,19 @@ WORKOUT_WRITE_ERRORS = {
     status.HTTP_404_NOT_FOUND: WORKOUT_NOT_FOUND,
 }
 WorkoutId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807, description="Workout ID.")]
+_WORKOUT_EDIT_EXAMPLES = {
+    "content": {
+        "summary": "Change only the occurrence title",
+        "value": {"title": "Leg day with paused squats"},
+    },
+    "drag": {
+        "summary": "Move one occurrence in the calendar",
+        "value": {
+            "starts_at": "2026-12-18T19:00:00+01:00",
+            "ends_at": "2026-12-18T20:15:00+01:00",
+        },
+    },
+}
 
 
 def _interval_validation_error(exc: InvalidWorkoutIntervalError) -> RequestValidationError:
@@ -88,7 +101,12 @@ def read_workout(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> PlannedWorkoutEvent:
-    """Read one visible workout by its numeric calendar ID, including current permissions."""
+    """Read one visible workout by its numeric calendar ID.
+
+    The response includes effective UTC times, current capabilities, and provenance for
+    a generated workout. The creator records original attribution. Access depends on the
+    personal target or effective group membership.
+    """
     try:
         return read_planned_workout(db, actor=current_user, workout_id=id)
     except PlannedWorkoutNotFoundError as exc:
@@ -102,15 +120,20 @@ def read_workout(
 )
 def update_workout(
     id: WorkoutId,
-    updates: UpdatePlannedWorkoutRequest,
+    updates: Annotated[UpdatePlannedWorkoutRequest, Body(openapi_examples=_WORKOUT_EDIT_EXAMPLES)],
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> PlannedWorkoutResponse:
     """Edit or reschedule one workout in place and return it with UTC timestamps.
 
-    Omitted fields keep their stored values. Send a null description to clear it.
-    A time change on a generated workout moves only that occurrence. An invalid
-    field or resulting interval returns 422.
+    Omitted fields keep their stored values. Send a null description to clear it. A time
+    change on a generated workout preserves its ID and moves only that occurrence. Title
+    and description overrides are tracked independently. Content-only edits keep their
+    fields when the assignment shifts and follow the new cadence for time.
+
+    Timestamps require an explicit offset or Z. An invalid field or resulting interval
+    returns 422. Visible read-only workouts return 403. Use the assignment shift command
+    to move the cadence for future repetitions.
     """
     try:
         return update_planned_workout(db, actor=current_user, workout_id=id, updates=updates)
@@ -133,7 +156,12 @@ def delete_workout(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
-    """Skip a single generated occurrence or delete a manual workout. Return an empty response."""
+    """Skip a single generated occurrence or delete a manual workout.
+
+    A generated workout becomes invisible by its numeric ID and in range queries.
+    The skip persists through generation, pause/resume, and cadence shifts. A successful
+    request returns 204 with an empty body. Visible read-only workouts return 403.
+    """
     try:
         delete_planned_workout(db, actor=current_user, workout_id=id)
     except PlannedWorkoutNotFoundError as exc:
@@ -160,8 +188,9 @@ def list_events(
 
     A workout matches when its start is before `to` and its end is after `from`.
     `to` must be after `from`. Events sort by start time, then ID. An empty range
-    result is `[]`. Each event has UTC timestamps and server-computed permissions.
-    This read does not generate workouts.
+    result is `[]`. Each event has effective UTC timestamps and server-computed
+    `can_edit` and `can_delete` flags. Generated workouts also include assignment,
+    group, and exception details under `program`. This read does not generate workouts.
     """
     if range_start >= range_end:
         raise RequestValidationError(

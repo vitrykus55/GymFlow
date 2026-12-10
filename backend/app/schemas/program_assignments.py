@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.schemas.calendar import OccurrenceOverrides, UTCDateTime
 from app.schemas.groups import GroupCode
@@ -49,7 +49,7 @@ class AssignmentPermissions(BaseModel):
 
 
 class AssignmentResponse(BaseModel):
-    id: int
+    id: int = Field(description="Numeric ID used to read, preview, or manage this assignment.")
     assigned_by_user_id: int = Field(description="Original creator of the assignment.")
     source_version: int = Field(description="Template version copied at activation.")
     name: str
@@ -58,7 +58,9 @@ class AssignmentResponse(BaseModel):
     items: list[CycleItemResponse]
     anchor_date: date
     time_zone: str
-    status: AssignmentStatus
+    status: AssignmentStatus = Field(
+        description="Active generates workouts, paused stops generation, and ended is terminal."
+    )
     version: int
     activated_at: UTCDateTime
     updated_at: UTCDateTime
@@ -76,10 +78,37 @@ class AssignmentPage(BaseModel):
 
 
 class AssignmentEdit(ProgramCreate, VersionCommand):
-    pass
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "expected_version": 2,
+                    "name": "Strength and mobility",
+                    "cycle_days": 6,
+                    "items": [
+                        {
+                            "item_key": "7849316e-f1e6-4cc7-9e6d-571d2f2c3b9a",
+                            "day": 1,
+                            "local_start": "18:30",
+                            "duration_minutes": 60,
+                            "title": "Workout A",
+                        },
+                        {
+                            "day": 3,
+                            "local_start": "19:30",
+                            "duration_minutes": 35,
+                            "title": "Workout B",
+                        },
+                    ],
+                }
+            ]
+        }
+    )
 
 
 class ShiftCommand(VersionCommand):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"days": 1, "expected_version": 4}]})
+
     days: int = Field(
         strict=True,
         ge=-366,
@@ -102,16 +131,22 @@ class AssignmentPreviewQuery(ProgramRequest):
 
 class AssignmentPreviewSlot(PreviewSlot):
     schedule_epoch: int = Field(description="Cadence revision of this logical occurrence.")
-    status: Literal["projected", "scheduled", "hidden", "skipped", "retired"]
-    workout_id: int | None = None
-    effective_starts_at: UTCDateTime | None = None
-    effective_ends_at: UTCDateTime | None = None
+    status: Literal["projected", "scheduled", "hidden", "skipped", "retired"] = Field(
+        description="Occurrence state. A projected slot has no persisted calendar workout."
+    )
+    workout_id: int | None = Field(default=None, description="ID of the visible calendar workout.")
+    effective_starts_at: UTCDateTime | None = Field(
+        default=None, description="UTC start after applying a manual time override, if present."
+    )
+    effective_ends_at: UTCDateTime | None = Field(
+        default=None, description="UTC end after applying a manual time override, if present."
+    )
     overrides: OccurrenceOverrides = Field(default_factory=OccurrenceOverrides)
 
 
 class AssignmentPreview(BaseModel):
     horizon_start: date = Field(description="Current date in the assignment's time zone.")
     horizon_end_exclusive: date = Field(description="First date outside the one-cycle horizon.")
-    preview_start: date
-    preview_end_exclusive: date
+    preview_start: date = Field(description="First local date of the nominal preview range.")
+    preview_end_exclusive: date = Field(description="First local date after the nominal preview.")
     slots: list[AssignmentPreviewSlot]

@@ -49,7 +49,9 @@ def program_errors(**statuses: str) -> dict[int, dict[str, Any]]:
     }
 
 
-PROGRAM_AUTH = program_errors(unauthorized="A valid Bearer access token is required.")
+PROGRAM_AUTH = program_errors(
+    unauthorized="Send an active user's access token in the Authorization Bearer header."
+)
 PRIVATE_PROGRAM = "The template does not exist or is private to another user."
 PROGRAM_CONFLICT = "The template version is stale, or the template is archived."
 router = APIRouter(
@@ -86,7 +88,14 @@ def list_templates(
     responses=program_errors(unavailable="Program code allocation failed. Retry the request."),
 )
 def create_template(request: ProgramCreate, actor: Actor, db: Database) -> ProgramResponse:
-    """Create a private template and all of its ordered cycle items. Omit new item keys."""
+    """Create a private template with all of its ordered cycle items in one request.
+
+    Set a cycle length from 1 to 366 calendar days and include 1 to 128 items.
+    Each item needs a day within that cycle, a local start without a UTC offset,
+    a duration of 1 to 1,440 elapsed minutes, and a title. Empty days are rest days.
+    Multiple items can share a day. Omit new item keys and read the generated keys
+    and `public_code` in the response.
+    """
     return ProgramResponse.model_validate(programs.create_program(db, actor.id, request))
 
 
@@ -102,7 +111,13 @@ def read_template(program_code: TemplateCode, actor: Actor, db: Database) -> Pro
 def edit_template(
     program_code: TemplateCode, request: ProgramEdit, actor: Actor, db: Database
 ) -> ProgramResponse:
-    """Replace a template's metadata and pattern, retaining items identified by their keys."""
+    """Replace a template's metadata and ordered pattern at the supplied version.
+
+    Send the complete item list. Reuse an `item_key` to retain that item through edits
+    and reordering. Omit the key for a new item and omit an existing item to remove it.
+    Unknown item keys return 422. A stale `expected_version` returns 409 and the current
+    version in the `detail` string. Existing assignments keep their original snapshots.
+    """
     return ProgramResponse.model_validate(
         programs.edit_program(db, actor.id, program_code, request)
     )
@@ -115,7 +130,11 @@ def edit_template(
 def archive_template(
     program_code: TemplateCode, request: VersionCommand, actor: Actor, db: Database
 ) -> ProgramResponse:
-    """Archive a private template at the supplied version."""
+    """Archive a private template at the supplied version.
+
+    Archived templates remain readable and existing assignments keep running.
+    New activations and template edits return 409.
+    """
     return ProgramResponse.model_validate(
         programs.archive_program(db, actor.id, program_code, request)
     )
@@ -125,5 +144,12 @@ def archive_template(
 def preview_template(
     program_code: TemplateCode, request: PreviewRequest, actor: Actor, db: Database
 ) -> ProgramPreview:
-    """Preview nominal starts and elapsed ends in UTC without creating calendar events."""
+    """Preview one to four cycles without creating assignments or workouts.
+
+    The anchor is day one in the supplied IANA zone. The response distinguishes nominal
+    local dates from UTC starts and ends. A repeated local time uses the earlier instant.
+    A time in a daylight-saving gap moves forward by the offset change. The duration is
+    added after resolving the start. The exclusive materialization horizon is today's
+    local date plus one cycle, even when the preview spans more dates.
+    """
     return programs.preview_program(db, actor.id, program_code, request)

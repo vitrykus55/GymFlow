@@ -22,6 +22,7 @@ ProgramCode = Annotated[
     StringConstraints(pattern=PROGRAM_CODE_PATTERN),
     BeforeValidator(normalize_public_code),
 ]
+EXAMPLE_PROGRAM_CODE = "prg_4af18cdc782e4d97801e3446b7b31f5c"
 CycleDays = Annotated[int, Field(ge=1, le=366, strict=True)]
 Version = Annotated[int, Field(ge=1, le=2_147_483_647, strict=True)]
 AnchorDate = Annotated[date, Field(ge=date(1900, 1, 1), le=date(9990, 12, 31))]
@@ -90,22 +91,87 @@ class ProgramPattern(ProgramRequest):
 
 
 class ProgramCreate(ProgramPattern):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "name": "Weekly strength",
+                    "description": "Three lifting days each week",
+                    "cycle_days": 7,
+                    "items": [
+                        {
+                            "day": 1,
+                            "local_start": "18:00",
+                            "duration_minutes": 75,
+                            "title": "Leg day",
+                            "description": "Squats and split squats",
+                        },
+                        {
+                            "day": 2,
+                            "local_start": "17:30",
+                            "duration_minutes": 50,
+                            "title": "Chest day",
+                            "description": "Bench press and push-ups",
+                        },
+                        {
+                            "day": 5,
+                            "local_start": "19:15",
+                            "duration_minutes": 40,
+                            "title": "Arm day",
+                            "description": "Curls and triceps extensions",
+                        },
+                    ],
+                }
+            ]
+        }
+    )
+
     name: WorkoutTitle
     description: WorkoutDescription | None = None
 
 
 class VersionCommand(ProgramRequest):
+    model_config = ConfigDict(json_schema_extra={"examples": [{"expected_version": 4}]})
+
     expected_version: Version = Field(description="The version returned by the last read.")
 
 
 class ProgramEdit(ProgramCreate, VersionCommand):
-    pass
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "expected_version": 1,
+                    "name": "Strength and mobility",
+                    "cycle_days": 3,
+                    "items": [
+                        {
+                            "item_key": "7849316e-f1e6-4cc7-9e6d-571d2f2c3b9a",
+                            "day": 1,
+                            "local_start": "18:30",
+                            "duration_minutes": 50,
+                            "title": "Strength",
+                        },
+                        {
+                            "day": 2,
+                            "local_start": "19:00",
+                            "duration_minutes": 25,
+                            "title": "Mobility",
+                        },
+                    ],
+                }
+            ]
+        }
+    )
 
 
 class ProgramResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
-    public_code: str
+    public_code: str = Field(
+        description="Immutable code used for template operations and activation.",
+        examples=[EXAMPLE_PROGRAM_CODE],
+    )
     name: str
     description: str | None
     cycle_days: int
@@ -124,6 +190,12 @@ class ProgramPage(BaseModel):
 
 
 class PreviewRequest(ProgramRequest):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [{"anchor_date": "2026-12-14", "time_zone": "Europe/Warsaw", "cycles": 2}]
+        }
+    )
+
     anchor_date: AnchorDate
     time_zone: TimeZoneName
     cycles: Annotated[int, Field(ge=1, le=4, strict=True)] = 1
