@@ -125,7 +125,8 @@ def preview_program(
 ) -> ProgramPreview:
     program = get_program(db, owner_id, code)
     zone = ZoneInfo(request.time_zone)
-    today, horizon_end = recurrence.local_horizon(recurrence.now_utc(), zone, program.cycle_days)
+    now = recurrence.now_utc()
+    today, horizon_end = recurrence.local_horizon(now, zone, program.cycle_days)
     start = max(today, request.anchor_date)
     end = start + timedelta(days=request.cycles * program.cycle_days)
     slots = recurrence.slots_between(
@@ -134,5 +135,9 @@ def preview_program(
     return ProgramPreview(
         horizon_start=today,
         horizon_end_exclusive=horizon_end,
-        slots=[PreviewSlot.model_validate(slot, from_attributes=True) for slot in slots],
+        slots=[
+            PreviewSlot.model_validate(slot, from_attributes=True)
+            for slot in slots
+            if slot.nominal_starts_at >= now
+        ],
     )

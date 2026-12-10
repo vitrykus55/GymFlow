@@ -20,6 +20,7 @@ from app.schemas.program_assignments import (
 )
 from app.schemas.programs import CycleItemResponse
 from app.services import groups, recurrence
+from app.services.program_scheduling import materialize_window
 from app.services.programs import ProgramError, get_program
 
 
@@ -148,6 +149,8 @@ def activate_assignment(db: Session, actor: User, request: AssignmentCreate) -> 
     )
     db.add(assignment)
     try:
+        db.flush()
+        materialize_window(db, assignment, now)
         db.commit()
     except IntegrityError as exc:
         db.rollback()

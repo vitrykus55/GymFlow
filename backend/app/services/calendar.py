@@ -24,7 +24,7 @@ def _validate_interval(starts_at: datetime, ends_at: datetime) -> None:
 
 
 def _creator_filter(user_id: int) -> ColumnElement[bool]:
-    return PlannedWorkout.created_by_user_id == user_id
+    return (PlannedWorkout.created_by_user_id == user_id) & PlannedWorkout.occurrence_id.is_(None)
 
 
 def _manageable_workout_filter(workout_id: int, user_id: int) -> tuple[ColumnElement[bool], ...]:
