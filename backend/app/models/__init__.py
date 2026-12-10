@@ -21,6 +21,7 @@ from app.models.membership_type import MembershipType
 from app.models.payment import Payment
 from app.models.planned_workout import PlannedWorkout
 from app.models.user import User
+from app.models.workout_program import WorkoutProgram, WorkoutProgramItem
 
 __all__ = [
     "AuthRefreshToken",
@@ -44,4 +45,6 @@ __all__ = [
     "PlannedWorkout",
     "User",
     "UserRole",
+    "WorkoutProgram",
+    "WorkoutProgramItem",
 ]

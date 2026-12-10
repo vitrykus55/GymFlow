@@ -32,6 +32,8 @@ from app.models import (
     Payment,
     PlannedWorkout,
     User,
+    WorkoutProgram,
+    WorkoutProgramItem,
 )
 
 
@@ -49,6 +51,8 @@ def test_all_model_mappers_configure_successfully() -> None:
 
     assert {mapper.class_ for mapper in Base.registry.mappers} == {
         User,
+        WorkoutProgram,
+        WorkoutProgramItem,
         AuthRefreshToken,
         MembershipType,
         Membership,
@@ -62,6 +66,8 @@ def test_all_model_mappers_configure_successfully() -> None:
         GroupMembership,
         GroupMessage,
         GroupInvite,
+        WorkoutProgram,
+        WorkoutProgramItem,
     }
 
 
@@ -81,6 +87,8 @@ def test_expected_tables_and_primary_keys_are_registered() -> None:
         "group_memberships",
         "group_messages",
         "group_invites",
+        "workout_programs",
+        "workout_program_items",
     }
 
     assert set(Base.metadata.tables) == expected_tables
@@ -245,6 +253,13 @@ def test_relationships_have_expected_back_populates(
 
 def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None:
     expected_foreign_keys = {
+        "workout_programs_owner_id_fkey": ("workout_programs", "owner_id", "users.id", "RESTRICT"),
+        "workout_program_items_program_id_fkey": (
+            "workout_program_items",
+            "program_id",
+            "workout_programs.id",
+            "CASCADE",
+        ),
         "group_invites_group_id_fkey": (
             "group_invites",
             "group_id",
