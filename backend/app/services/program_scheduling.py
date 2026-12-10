@@ -1,7 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, tuple_
+from sqlalchemy import Select, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.models.planned_workout import PlannedWorkout
@@ -13,6 +13,14 @@ from app.services import recurrence
 
 def snapshot_items(assignment: ProgramAssignment) -> list[CycleItemResponse]:
     return [CycleItemResponse.model_validate(item) for item in assignment.snapshot_items]
+
+
+def occurrence_rows(assignment_id: int) -> Select[tuple[ProgramOccurrence, PlannedWorkout]]:
+    return (
+        select(ProgramOccurrence, PlannedWorkout)
+        .join(PlannedWorkout, PlannedWorkout.occurrence_id == ProgramOccurrence.id)
+        .where(ProgramOccurrence.assignment_id == assignment_id)
+    )
 
 
 def materialize_window(db: Session, assignment: ProgramAssignment, now: datetime) -> int:
@@ -38,20 +46,26 @@ def materialize_window(db: Session, assignment: ProgramAssignment, now: datetime
         return 0
 
     logical_keys = tuple_(ProgramOccurrence.item_key, ProgramOccurrence.cycle_index)
-    existing = set(
-        db.execute(
-            select(ProgramOccurrence.item_key, ProgramOccurrence.cycle_index).where(
+    existing = {
+        (occurrence.item_key, occurrence.cycle_index): occurrence
+        for occurrence in db.scalars(
+            select(ProgramOccurrence).where(
                 ProgramOccurrence.assignment_id == assignment.id,
                 ProgramOccurrence.schedule_epoch == assignment.schedule_epoch,
                 logical_keys.in_([(slot.item_key, slot.cycle_index) for slot in slots]),
             )
-        ).tuples()
-    )
+        )
+    }
     count = 0
     for slot in slots:
-        if (slot.item_key, slot.cycle_index) not in existing:
+        occurrence = existing.get((slot.item_key, slot.cycle_index))
+        if occurrence is None:
             db.add(_new_workout(assignment, slot, now))
             count += 1
+        elif occurrence.state == "hidden" and not occurrence.time_overridden:
+            occurrence.state = "scheduled"
+            occurrence.updated_at = now
+
     db.flush()
     return count
 

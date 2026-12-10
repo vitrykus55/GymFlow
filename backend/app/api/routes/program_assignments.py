@@ -14,11 +14,17 @@ from app.api.routes.programs import (
 from app.schemas.groups import GroupCode
 from app.schemas.program_assignments import (
     AssignmentCreate,
+    AssignmentEdit,
     AssignmentPage,
+    AssignmentPreview,
+    AssignmentPreviewQuery,
     AssignmentResponse,
     AssignmentStatus,
+    ShiftCommand,
 )
+from app.schemas.programs import VersionCommand
 from app.services import program_assignments as assignments
+from app.services import program_lifecycle
 
 router_options = {
     "tags": ["program assignments"],
@@ -36,6 +42,11 @@ StatusFilter = Annotated[
 ]
 ASSIGNMENT_NOT_FOUND = "The assignment does not exist or is unavailable to the caller."
 PRIVATE_GROUP = "Group missing or caller has no current membership."
+ASSIGNMENT_WRITE_ERRORS = program_errors(
+    forbidden="Managing a group assignment requires an entitled owner or manager.",
+    missing=ASSIGNMENT_NOT_FOUND,
+    conflict="The version is stale, or the assignment status does not allow this command.",
+)
 
 
 @router.post(
@@ -70,6 +81,57 @@ def list_assignments(
 def read_assignment(assignment_id: AssignmentId, actor: Actor, db: Database) -> AssignmentResponse:
     """Read an independent assignment snapshot and the caller's effective permissions."""
     return assignments.read_assignment(db, actor, assignment_id)
+
+
+@router.get("/{assignment_id}/preview", responses=program_errors(missing=ASSIGNMENT_NOT_FOUND))
+def preview_assignment(
+    assignment_id: AssignmentId,
+    query: Annotated[AssignmentPreviewQuery, Query()],
+    actor: Actor,
+    db: Database,
+) -> AssignmentPreview:
+    """Preview nominal slots, effective times and exceptions without changing the calendar."""
+    return program_lifecycle.preview_assignment(db, actor, assignment_id, query.cycles)
+
+
+@router.put("/{assignment_id}", responses=ASSIGNMENT_WRITE_ERRORS)
+def edit_assignment(
+    assignment_id: AssignmentId, request: AssignmentEdit, actor: Actor, db: Database
+) -> AssignmentResponse:
+    """Edit the assignment's independent pattern using its current version and item keys."""
+    return program_lifecycle.edit_assignment(db, actor, assignment_id, request)
+
+
+@router.post("/{assignment_id}/pause", responses=ASSIGNMENT_WRITE_ERRORS)
+def pause_assignment(
+    assignment_id: AssignmentId, request: VersionCommand, actor: Actor, db: Database
+) -> AssignmentResponse:
+    """Pause active generation and hide upcoming workouts while retaining exceptions."""
+    return program_lifecycle.change_status(db, actor, assignment_id, request, "pause")
+
+
+@router.post("/{assignment_id}/resume", responses=ASSIGNMENT_WRITE_ERRORS)
+def resume_assignment(
+    assignment_id: AssignmentId, request: VersionCommand, actor: Actor, db: Database
+) -> AssignmentResponse:
+    """Resume a paused assignment at its existing phase and refill the current horizon."""
+    return program_lifecycle.change_status(db, actor, assignment_id, request, "resume")
+
+
+@router.post("/{assignment_id}/end", responses=ASSIGNMENT_WRITE_ERRORS)
+def end_assignment(
+    assignment_id: AssignmentId, request: VersionCommand, actor: Actor, db: Database
+) -> AssignmentResponse:
+    """End generation permanently and remove future events from the calendar."""
+    return program_lifecycle.change_status(db, actor, assignment_id, request, "end")
+
+
+@router.post("/{assignment_id}/shift", responses=ASSIGNMENT_WRITE_ERRORS)
+def shift_assignment(
+    assignment_id: AssignmentId, request: ShiftCommand, actor: Actor, db: Database
+) -> AssignmentResponse:
+    """Shift the schedule by signed local calendar days using its current version."""
+    return program_lifecycle.shift_assignment(db, actor, assignment_id, request)
 
 
 @group_router.get(
