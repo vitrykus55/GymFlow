@@ -20,6 +20,7 @@ from app.models.membership import Membership
 from app.models.membership_type import MembershipType
 from app.models.payment import Payment
 from app.models.planned_workout import PlannedWorkout
+from app.models.program_assignment import ProgramAssignment
 from app.models.user import User
 from app.models.workout_program import WorkoutProgram, WorkoutProgramItem
 
@@ -43,6 +44,7 @@ __all__ = [
     "PaymentMethod",
     "PaymentStatus",
     "PlannedWorkout",
+    "ProgramAssignment",
     "User",
     "UserRole",
     "WorkoutProgram",

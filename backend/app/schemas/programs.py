@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import (
     AfterValidator,
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -13,8 +14,14 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.public_codes import PROGRAM_CODE_PATTERN, normalize_public_code
 from app.schemas.calendar import UTCDateTime, WorkoutDescription, WorkoutTitle
 
+ProgramCode = Annotated[
+    str,
+    StringConstraints(pattern=PROGRAM_CODE_PATTERN),
+    BeforeValidator(normalize_public_code),
+]
 CycleDays = Annotated[int, Field(ge=1, le=366, strict=True)]
 Version = Annotated[int, Field(ge=1, le=2_147_483_647, strict=True)]
 AnchorDate = Annotated[date, Field(ge=date(1900, 1, 1), le=date(9990, 12, 31))]

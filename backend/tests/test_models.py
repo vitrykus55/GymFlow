@@ -31,6 +31,7 @@ from app.models import (
     MembershipType,
     Payment,
     PlannedWorkout,
+    ProgramAssignment,
     User,
     WorkoutProgram,
     WorkoutProgramItem,
@@ -51,8 +52,6 @@ def test_all_model_mappers_configure_successfully() -> None:
 
     assert {mapper.class_ for mapper in Base.registry.mappers} == {
         User,
-        WorkoutProgram,
-        WorkoutProgramItem,
         AuthRefreshToken,
         MembershipType,
         Membership,
@@ -62,6 +61,7 @@ def test_all_model_mappers_configure_successfully() -> None:
         Booking,
         CheckIn,
         PlannedWorkout,
+        ProgramAssignment,
         CoachingGroup,
         GroupMembership,
         GroupMessage,
@@ -89,6 +89,7 @@ def test_expected_tables_and_primary_keys_are_registered() -> None:
         "group_invites",
         "workout_programs",
         "workout_program_items",
+        "program_assignments",
     }
 
     assert set(Base.metadata.tables) == expected_tables
@@ -172,6 +173,11 @@ def test_timestamp_columns_are_timezone_aware() -> None:
         ("planned_workouts", "ends_at"),
         ("planned_workouts", "created_at"),
         ("planned_workouts", "updated_at"),
+        ("program_assignments", "activated_at"),
+        ("program_assignments", "generation_not_before"),
+        ("program_assignments", "updated_at"),
+        ("program_assignments", "paused_at"),
+        ("program_assignments", "ended_at"),
     )
 
     for table_name, column_name in timestamp_columns:
@@ -253,6 +259,30 @@ def test_relationships_have_expected_back_populates(
 
 def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None:
     expected_foreign_keys = {
+        "program_assignments_assigned_by_user_id_fkey": (
+            "program_assignments",
+            "assigned_by_user_id",
+            "users.id",
+            "RESTRICT",
+        ),
+        "program_assignments_personal_user_id_fkey": (
+            "program_assignments",
+            "personal_user_id",
+            "users.id",
+            "RESTRICT",
+        ),
+        "program_assignments_group_id_fkey": (
+            "program_assignments",
+            "group_id",
+            "coaching_groups.id",
+            "RESTRICT",
+        ),
+        "program_assignments_source_program_id_fkey": (
+            "program_assignments",
+            "source_program_id",
+            "workout_programs.id",
+            "RESTRICT",
+        ),
         "workout_programs_owner_id_fkey": ("workout_programs", "owner_id", "users.id", "RESTRICT"),
         "workout_program_items_program_id_fkey": (
             "workout_program_items",
@@ -390,6 +420,18 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
         ("auth_refresh_tokens", {"uq_auth_refresh_tokens_token_hash"}, UniqueConstraint),
         ("planned_workouts", {"ck_planned_workouts_interval"}, CheckConstraint),
         ("group_messages", {"ck_group_messages_body_length"}, CheckConstraint),
+        (
+            "program_assignments",
+            {
+                "ck_program_assignments_one_target",
+                "ck_program_assignments_personal_assigner",
+                "ck_program_assignments_cycle_days",
+                "ck_program_assignments_versions",
+                "ck_program_assignments_snapshot_items",
+                "ck_program_assignments_lifecycle",
+            },
+            CheckConstraint,
+        ),
     ],
 )
 def test_named_constraints_are_registered(
@@ -419,6 +461,13 @@ def test_important_indexes_and_functional_email_index_are_registered() -> None:
             "uq_payments_user_id_idempotency_key",
         },
         "planned_workouts": {"ix_planned_workouts_creator_starts_at"},
+        "program_assignments": {
+            "ix_program_assignments_personal_id",
+            "ix_program_assignments_group_id",
+            "ix_program_assignments_active_id",
+            "uq_program_assignments_ongoing_personal",
+            "uq_program_assignments_ongoing_group",
+        },
         "coaching_groups": {"ix_coaching_groups_discovery_owner_id"},
         "group_memberships": {
             "ix_group_memberships_active_user_group",

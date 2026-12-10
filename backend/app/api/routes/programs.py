@@ -3,15 +3,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.routing import APIRoute
-from pydantic import BeforeValidator, StringConstraints
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core.public_codes import PROGRAM_CODE_PATTERN, normalize_public_code
 from app.db.session import get_db
 from app.models.user import User
 from app.schemas.programs import (
     PreviewRequest,
+    ProgramCode,
     ProgramCreate,
     ProgramEdit,
     ProgramErrorResponse,
@@ -20,7 +19,7 @@ from app.schemas.programs import (
     ProgramResponse,
     VersionCommand,
 )
-from app.services import programs
+from app.services import groups, programs
 
 
 class ProgramRoute(APIRoute):
@@ -30,7 +29,7 @@ class ProgramRoute(APIRoute):
         async def program_handler(request: Request) -> Response:
             try:
                 return await handler(request)
-            except programs.ProgramError as exc:
+            except (programs.ProgramError, groups.GroupError) as exc:
                 raise HTTPException(exc.status_code, detail=exc.detail) from exc
 
         return program_handler
@@ -64,11 +63,7 @@ Actor = Annotated[User, Depends(get_current_user)]
 Database = Annotated[Session, Depends(get_db)]
 PageLimit = Annotated[int, Query(ge=1, le=100, description="Maximum items per page.")]
 PageOffset = Annotated[int, Query(ge=0, le=2_147_483_647, description="Number of items to skip.")]
-TemplateCode = Annotated[
-    str,
-    StringConstraints(pattern=PROGRAM_CODE_PATTERN),
-    BeforeValidator(normalize_public_code),
-]
+TemplateCode = ProgramCode
 
 
 @router.get("")
