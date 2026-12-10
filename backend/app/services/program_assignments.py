@@ -85,6 +85,23 @@ def load_assignment_group(
     return db.scalar(statement.execution_options(populate_existing=True))
 
 
+def lock_assignment(
+    db: Session, assignment_id: int, group_id: int | None, *, skip_locked: bool = False
+) -> tuple[ProgramAssignment, CoachingGroup | None] | None:
+    group = None
+    if group_id is not None:
+        group = load_assignment_group(db, group_id, lock=True, skip_locked=skip_locked)
+        if group is None:
+            return None
+    assignment = db.scalar(
+        select(ProgramAssignment)
+        .where(ProgramAssignment.id == assignment_id)
+        .with_for_update(skip_locked=skip_locked)
+        .execution_options(populate_existing=True)
+    )
+    return (assignment, group) if assignment is not None else None
+
+
 def assignment_access(
     db: Session, actor: User, assignment_id: int, *, write: bool = False
 ) -> tuple[AssignmentAccess, datetime]:
@@ -99,14 +116,18 @@ def assignment_access(
     group_id, personal_user_id = hint
     if group_id is None and personal_user_id != actor.id:
         raise ProgramError(404, "Program assignment not found.")
-    group = load_assignment_group(db, group_id, lock=write) if group_id is not None else None
-    statement = select(ProgramAssignment).where(ProgramAssignment.id == assignment_id)
     if write:
-        statement = statement.with_for_update()
-    assignment = db.scalar(statement.execution_options(populate_existing=True))
+        locked = lock_assignment(db, assignment_id, group_id)
+        if locked is None:
+            raise ProgramError(404, "Program assignment not found.")
+        assignment, group = locked
+    else:
+        assignment = db.get(ProgramAssignment, assignment_id)
+        group = load_assignment_group(db, group_id, lock=False) if group_id is not None else None
+        if assignment is None:
+            raise ProgramError(404, "Program assignment not found.")
     now = recurrence.now_utc()
-    if assignment is None:
-        raise ProgramError(404, "Program assignment not found.")
+
     if group is None:
         return AssignmentAccess(assignment, None, True), now
     member = _current_member(db, group, actor, now)

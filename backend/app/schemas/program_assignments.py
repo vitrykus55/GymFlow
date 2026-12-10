@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.schemas.calendar import UTCDateTime
+from app.schemas.calendar import OccurrenceOverrides, UTCDateTime
 from app.schemas.groups import GroupCode
 from app.schemas.programs import (
     AnchorDate,
@@ -98,12 +98,6 @@ class ShiftCommand(VersionCommand):
 
 class AssignmentPreviewQuery(ProgramRequest):
     cycles: int = Field(default=1, ge=1, le=4, description="Number of cycles to preview.")
-
-
-class OccurrenceOverrides(BaseModel):
-    time: bool = False
-    title: bool = False
-    description: bool = False
 
 
 class AssignmentPreviewSlot(PreviewSlot):

@@ -17,10 +17,12 @@ from app.schemas.calendar import (
 )
 from app.services.calendar import (
     InvalidWorkoutIntervalError,
+    PlannedWorkoutForbiddenError,
     PlannedWorkoutNotFoundError,
     create_planned_workout,
     delete_planned_workout,
     list_planned_workouts,
+    read_planned_workout,
     update_planned_workout,
 )
 
@@ -38,6 +40,13 @@ router = APIRouter(
 WORKOUT_NOT_FOUND = {
     "model": CalendarErrorResponse,
     "description": "The workout does not exist or is unavailable to this user.",
+}
+WORKOUT_WRITE_ERRORS = {
+    status.HTTP_403_FORBIDDEN: {
+        "model": CalendarErrorResponse,
+        "description": "The caller can see the workout but does not have permission to change it.",
+    },
+    status.HTTP_404_NOT_FOUND: WORKOUT_NOT_FOUND,
 }
 WorkoutId = Annotated[int, Path(ge=1, le=9_223_372_036_854_775_807, description="Workout ID.")]
 
@@ -69,10 +78,27 @@ def create_workout(
     return PlannedWorkoutResponse.model_validate(workout)
 
 
+@router.get(
+    "/workouts/{id}",
+    response_model=PlannedWorkoutEvent,
+    responses={status.HTTP_404_NOT_FOUND: WORKOUT_NOT_FOUND},
+)
+def read_workout(
+    id: WorkoutId,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+) -> PlannedWorkoutEvent:
+    """Read one visible workout by its numeric calendar ID, including current permissions."""
+    try:
+        return read_planned_workout(db, actor=current_user, workout_id=id)
+    except PlannedWorkoutNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Workout not found.") from exc
+
+
 @router.patch(
     "/workouts/{id}",
     response_model=PlannedWorkoutResponse,
-    responses={status.HTTP_404_NOT_FOUND: WORKOUT_NOT_FOUND},
+    responses=WORKOUT_WRITE_ERRORS,
 )
 def update_workout(
     id: WorkoutId,
@@ -80,38 +106,40 @@ def update_workout(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> PlannedWorkoutResponse:
-    """Edit or reschedule the signed-in user's workout and return it with UTC timestamps.
+    """Edit or reschedule one workout in place and return it with UTC timestamps.
 
     Omitted fields keep their stored values. Send a null description to clear it.
-    An invalid field or resulting interval returns 422.
+    A time change on a generated workout moves only that occurrence. An invalid
+    field or resulting interval returns 422.
     """
     try:
-        workout = update_planned_workout(
-            db, user_id=current_user.id, workout_id=id, updates=updates
-        )
+        return update_planned_workout(db, actor=current_user, workout_id=id, updates=updates)
     except PlannedWorkoutNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Workout not found.") from exc
+    except PlannedWorkoutForbiddenError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Workout is read-only.") from exc
     except InvalidWorkoutIntervalError as exc:
         raise _interval_validation_error(exc) from exc
-    return PlannedWorkoutResponse.model_validate(workout)
 
 
 @router.delete(
     "/workouts/{id}",
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
-    responses={status.HTTP_404_NOT_FOUND: WORKOUT_NOT_FOUND},
+    responses=WORKOUT_WRITE_ERRORS,
 )
 def delete_workout(
     id: WorkoutId,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ) -> Response:
-    """Delete a workout created by the signed-in user and return an empty response."""
+    """Skip a single generated occurrence or delete a manual workout. Return an empty response."""
     try:
-        delete_planned_workout(db, user_id=current_user.id, workout_id=id)
+        delete_planned_workout(db, actor=current_user, workout_id=id)
     except PlannedWorkoutNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="Workout not found.") from exc
+    except PlannedWorkoutForbiddenError as exc:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Workout is read-only.") from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -128,25 +156,18 @@ def list_events(
         Query(alias="to", description="Exclusive range end with an explicit UTC offset or Z."),
     ],
 ) -> list[PlannedWorkoutEvent]:
-    """List the signed-in user's workouts that overlap the half-open range [from, to).
+    """List visible workouts that overlap the half-open range [from, to).
 
     A workout matches when its start is before `to` and its end is after `from`.
     `to` must be after `from`. Events sort by start time, then ID. An empty range
     result is `[]`. Each event has UTC timestamps and server-computed permissions.
+    This read does not generate workouts.
     """
     if range_start >= range_end:
         raise RequestValidationError(
             [{"type": "value_error", "loc": ("query", "to"), "msg": "to must be after from."}]
         )
 
-    return [
-        PlannedWorkoutEvent(
-            **PlannedWorkoutResponse.model_validate(workout).model_dump(),
-            kind="planned_workout",
-            can_edit=can_manage,
-            can_delete=can_manage,
-        )
-        for workout, can_manage in list_planned_workouts(
-            db, user_id=current_user.id, range_start=range_start, range_end=range_end
-        )
-    ]
+    return list_planned_workouts(
+        db, actor=current_user, range_start=range_start, range_end=range_end
+    )

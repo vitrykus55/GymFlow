@@ -1,6 +1,7 @@
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal, NotRequired, TypedDict
+from uuid import UUID
 
 from pydantic import (
     AfterValidator,
@@ -74,6 +75,24 @@ class UpdatePlannedWorkoutRequest(TypedDict, total=False):
     ends_at: WorkoutEnd
 
 
+class OccurrenceOverrides(BaseModel):
+    time: bool = False
+    title: bool = False
+    description: bool = False
+
+
+class WorkoutProgramProvenance(BaseModel):
+    assignment_id: int = Field(description="Numeric ID of the program assignment.")
+    group_code: str | None = Field(description="Public group code for a shared group workout.")
+    schedule_epoch: int = Field(description="Assignment cycle-length revision for this occurrence.")
+    item_key: UUID
+    cycle_index: int = Field(description="Zero-based repetition index counted from the anchor.")
+    nominal_date: date = Field(description="Scheduled local date before a workout time override.")
+    nominal_starts_at: UTCDateTime
+    nominal_ends_at: UTCDateTime
+    overrides: OccurrenceOverrides
+
+
 class PlannedWorkoutResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -85,6 +104,11 @@ class PlannedWorkoutResponse(BaseModel):
     ends_at: UTCDateTime = Field(description="Workout end in UTC.")
     created_at: UTCDateTime = Field(description="Creation timestamp in UTC.")
     updated_at: UTCDateTime = Field(description="Last update timestamp in UTC.")
+    program: WorkoutProgramProvenance | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Occurrence provenance, present for program-generated workouts.",
+    )
 
 
 class PlannedWorkoutEvent(PlannedWorkoutResponse):

@@ -20,6 +20,7 @@ from app.schemas.program_assignments import (
 )
 from app.schemas.programs import CycleItemResponse, PreviewSlot, VersionCommand
 from app.services import recurrence
+from app.services.calendar_visibility import group_workout_visible
 from app.services.program_assignments import AssignmentAccess, assignment_access
 from app.services.program_scheduling import materialize_window, occurrence_rows, snapshot_items
 from app.services.programs import ProgramError, check_version
@@ -208,20 +209,36 @@ def preview_assignment(
         assignment.anchor_date, assignment.cycle_days, zone, snapshot_items(assignment), start, end
     )
     keys = [(slot.item_key, slot.cycle_index) for slot in slots]
+    visibility = (
+        group_workout_visible(access.group.id, actor.id, now) if access.group is not None else None
+    )
+    materialized = occurrence_rows(assignment.id)
+    if visibility is not None:
+        # Keep the key of an inaccessible occurrence so it does not appear as a projection.
+        materialized = (
+            select(ProgramOccurrence, PlannedWorkout)
+            .outerjoin(
+                PlannedWorkout,
+                and_(PlannedWorkout.occurrence_id == ProgramOccurrence.id, visibility),
+            )
+            .where(ProgramOccurrence.assignment_id == assignment.id)
+        )
+    materialized = materialized.where(
+        ProgramOccurrence.schedule_epoch == assignment.schedule_epoch,
+        tuple_(ProgramOccurrence.item_key, ProgramOccurrence.cycle_index).in_(keys),
+    )
     rows = {
         (occurrence.item_key, occurrence.cycle_index): (occurrence, workout)
-        for occurrence, workout in db.execute(
-            occurrence_rows(assignment.id).where(
-                ProgramOccurrence.schedule_epoch == assignment.schedule_epoch,
-                tuple_(ProgramOccurrence.item_key, ProgramOccurrence.cycle_index).in_(keys),
-            )
-        )
+        for occurrence, workout in db.execute(materialized)
     }
     result = []
     for slot in slots:
-        record = rows.get((slot.item_key, slot.cycle_index))
+        key = (slot.item_key, slot.cycle_index)
+        record = rows.get(key)
         if record is not None:
-            result.append(_record_preview(*record, projected=slot))
+            occurrence, workout = record
+            if workout is not None:
+                result.append(_record_preview(occurrence, workout, projected=slot))
         elif assignment.status != "ended" and slot.nominal_starts_at >= max(
             now, assignment.generation_not_before
         ):
@@ -249,6 +266,8 @@ def preview_assignment(
         .order_by(PlannedWorkout.starts_at, PlannedWorkout.id)
         .limit(512)
     )
+    if visibility is not None:
+        exceptions = exceptions.where(visibility)
     result.extend(
         _record_preview(occurrence, workout)
         for occurrence, workout in db.execute(exceptions)

@@ -97,6 +97,12 @@ class GroupMembership(Base):
             "group_id",
             postgresql_where=text("left_at IS NULL"),
         ),
+        Index(
+            "ix_group_memberships_user_group_joined_at",
+            "user_id",
+            "group_id",
+            "joined_at",
+        ),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)

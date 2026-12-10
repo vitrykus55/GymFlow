@@ -507,6 +507,7 @@ def test_important_indexes_and_functional_email_index_are_registered() -> None:
         "coaching_groups": {"ix_coaching_groups_discovery_owner_id"},
         "group_memberships": {
             "ix_group_memberships_active_user_group",
+            "ix_group_memberships_user_group_joined_at",
             "uq_group_memberships_active_group_user",
         },
         "group_messages": {"ix_group_messages_group_id_id"},
