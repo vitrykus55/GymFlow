@@ -1,6 +1,23 @@
 # Production-like stack: optimized images, no source mounts
 # Usage: docker compose -f docker-compose.prod.yml up --build -d
 
+x-backend: &backend
+  image: ${COMPOSE_PROJECT_NAME:-gymflow}-backend:prod
+  build:
+    context: ./backend
+    target: prod
+  restart: unless-stopped
+  environment:
+    ENVIRONMENT: production
+    DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+    BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:3000}
+    JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
+    JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
+    ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+  depends_on:
+    db:
+      condition: service_healthy
+
 services:
   db:
     image: postgres:17-alpine
@@ -18,22 +35,13 @@ services:
       retries: 10
 
   backend:
-    build:
-      context: ./backend
-      target: prod
-    restart: unless-stopped
-    environment:
-      ENVIRONMENT: production
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
-      BACKEND_CORS_ORIGINS: ${BACKEND_CORS_ORIGINS:-http://localhost:3000}
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
-      JWT_ALGORITHM: ${JWT_ALGORITHM:-HS256}
-      ACCESS_TOKEN_EXPIRE_MINUTES: ${ACCESS_TOKEN_EXPIRE_MINUTES:-15}
+    <<: *backend
     ports:
       - "8000:8000"
-    depends_on:
-      db:
-        condition: service_healthy
+
+  workout-scheduler:
+    <<: *backend
+    command: ["python", "-m", "app.workout_scheduler"]
 
   frontend:
     build:

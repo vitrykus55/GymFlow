@@ -1,6 +1,7 @@
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Annotated, Literal, NotRequired, TypedDict
+from uuid import UUID
 
 from pydantic import (
     AfterValidator,
@@ -74,6 +75,24 @@ class UpdatePlannedWorkoutRequest(TypedDict, total=False):
     ends_at: WorkoutEnd
 
 
+class OccurrenceOverrides(BaseModel):
+    time: bool = False
+    title: bool = False
+    description: bool = False
+
+
+class WorkoutProgramProvenance(BaseModel):
+    assignment_id: int = Field(description="Numeric ID of the program assignment.")
+    group_code: str | None = Field(description="Public group code for a shared group workout.")
+    schedule_epoch: int = Field(description="Assignment cycle-length revision for this occurrence.")
+    item_key: UUID
+    cycle_index: int = Field(description="Zero-based repetition index counted from the anchor.")
+    nominal_date: date = Field(description="Scheduled local date before a workout time override.")
+    nominal_starts_at: UTCDateTime
+    nominal_ends_at: UTCDateTime
+    overrides: OccurrenceOverrides
+
+
 class PlannedWorkoutResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -85,9 +104,45 @@ class PlannedWorkoutResponse(BaseModel):
     ends_at: UTCDateTime = Field(description="Workout end in UTC.")
     created_at: UTCDateTime = Field(description="Creation timestamp in UTC.")
     updated_at: UTCDateTime = Field(description="Last update timestamp in UTC.")
+    program: WorkoutProgramProvenance | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Occurrence provenance, present for program-generated workouts.",
+    )
 
 
 class PlannedWorkoutEvent(PlannedWorkoutResponse):
+    model_config = ConfigDict(
+        json_schema_extra={
+            "examples": [
+                {
+                    "id": 204,
+                    "created_by_user_id": 17,
+                    "title": "Leg day",
+                    "description": "Squats and split squats",
+                    "starts_at": "2026-12-18T18:00:00Z",
+                    "ends_at": "2026-12-18T19:15:00Z",
+                    "created_at": "2026-12-10T09:00:00Z",
+                    "updated_at": "2026-12-11T09:00:00Z",
+                    "kind": "planned_workout",
+                    "can_edit": False,
+                    "can_delete": False,
+                    "program": {
+                        "assignment_id": 31,
+                        "group_code": "grp_4af18cdc782e4d97801e3446b7b31f5c",
+                        "schedule_epoch": 1,
+                        "item_key": "7849316e-f1e6-4cc7-9e6d-571d2f2c3b9a",
+                        "cycle_index": 0,
+                        "nominal_date": "2026-12-14",
+                        "nominal_starts_at": "2026-12-14T17:00:00Z",
+                        "nominal_ends_at": "2026-12-14T18:15:00Z",
+                        "overrides": {"time": True, "title": False, "description": False},
+                    },
+                }
+            ]
+        }
+    )
+
     kind: Literal["planned_workout"] = Field(description="The calendar event type.")
     can_edit: bool = Field(description="Whether the signed-in user may edit this workout.")
     can_delete: bool = Field(description="Whether the signed-in user may delete this workout.")

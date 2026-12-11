@@ -31,6 +31,7 @@ from app.schemas.groups import (
     PublicUserSummary,
     UpdateGroupRequest,
 )
+from app.services import recurrence
 from app.services.memberships import active_coach_memberships, has_active_coach_membership
 
 
@@ -329,14 +330,17 @@ def update_group(db: Session, actor: User, code: str, request: UpdateGroupReques
 
 
 def archive_group(db: Session, actor: User, code: str) -> GroupDetail:
+    from app.services.program_lifecycle import end_group_assignments
+
     access = load_group_access(db, code, actor, write=True)
     ensure_open(access.group)
     if not access.permissions.can_archive:
         raise GroupError(403, "Only the owner can archive this group.")
-    now = datetime.now(UTC)
+    now = recurrence.now_utc()
     access.group.archived_at = now
     access.group.updated_at = now
     _resolve_pending_invites(db, access.group.id, GroupInviteState.REVOKED, now)
+    end_group_assignments(db, access.group.id, now)
     result = access.detail()
     db.commit()
     return result

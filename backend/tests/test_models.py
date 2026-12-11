@@ -31,7 +31,11 @@ from app.models import (
     MembershipType,
     Payment,
     PlannedWorkout,
+    ProgramAssignment,
+    ProgramOccurrence,
     User,
+    WorkoutProgram,
+    WorkoutProgramItem,
 )
 
 
@@ -58,10 +62,14 @@ def test_all_model_mappers_configure_successfully() -> None:
         Booking,
         CheckIn,
         PlannedWorkout,
+        ProgramAssignment,
+        ProgramOccurrence,
         CoachingGroup,
         GroupMembership,
         GroupMessage,
         GroupInvite,
+        WorkoutProgram,
+        WorkoutProgramItem,
     }
 
 
@@ -81,6 +89,10 @@ def test_expected_tables_and_primary_keys_are_registered() -> None:
         "group_memberships",
         "group_messages",
         "group_invites",
+        "workout_programs",
+        "workout_program_items",
+        "program_assignments",
+        "program_occurrences",
     }
 
     assert set(Base.metadata.tables) == expected_tables
@@ -112,6 +124,7 @@ def test_expected_tables_and_primary_keys_are_registered() -> None:
         ("planned_workouts", "created_by_user_id", BigInteger, False, None),
         ("planned_workouts", "title", String, False, 120),
         ("planned_workouts", "description", Text, True, None),
+        ("planned_workouts", "occurrence_id", BigInteger, True, None),
     ],
 )
 def test_important_columns_preserve_types_and_nullability(
@@ -164,6 +177,15 @@ def test_timestamp_columns_are_timezone_aware() -> None:
         ("planned_workouts", "ends_at"),
         ("planned_workouts", "created_at"),
         ("planned_workouts", "updated_at"),
+        ("program_assignments", "activated_at"),
+        ("program_assignments", "generation_not_before"),
+        ("program_assignments", "updated_at"),
+        ("program_assignments", "paused_at"),
+        ("program_assignments", "ended_at"),
+        ("program_occurrences", "nominal_starts_at"),
+        ("program_occurrences", "nominal_ends_at"),
+        ("program_occurrences", "created_at"),
+        ("program_occurrences", "updated_at"),
     )
 
     for table_name, column_name in timestamp_columns:
@@ -229,13 +251,14 @@ def test_postgresql_enums_preserve_names_and_values(
         (Payment, "membership", Membership, "payments"),
         (CheckIn, "user", User, "check_ins"),
         (CheckIn, "membership", Membership, "check_ins"),
+        (PlannedWorkout, "occurrence", ProgramOccurrence, None),
     ],
 )
 def test_relationships_have_expected_back_populates(
     source_model: type[object],
     relationship_name: str,
     target_model: type[object],
-    back_populates: str,
+    back_populates: str | None,
 ) -> None:
     relationship = inspect(source_model).relationships[relationship_name]
 
@@ -245,6 +268,37 @@ def test_relationships_have_expected_back_populates(
 
 def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None:
     expected_foreign_keys = {
+        "program_assignments_assigned_by_user_id_fkey": (
+            "program_assignments",
+            "assigned_by_user_id",
+            "users.id",
+            "RESTRICT",
+        ),
+        "program_assignments_personal_user_id_fkey": (
+            "program_assignments",
+            "personal_user_id",
+            "users.id",
+            "RESTRICT",
+        ),
+        "program_assignments_group_id_fkey": (
+            "program_assignments",
+            "group_id",
+            "coaching_groups.id",
+            "RESTRICT",
+        ),
+        "program_assignments_source_program_id_fkey": (
+            "program_assignments",
+            "source_program_id",
+            "workout_programs.id",
+            "RESTRICT",
+        ),
+        "workout_programs_owner_id_fkey": ("workout_programs", "owner_id", "users.id", "RESTRICT"),
+        "workout_program_items_program_id_fkey": (
+            "workout_program_items",
+            "program_id",
+            "workout_programs.id",
+            "CASCADE",
+        ),
         "group_invites_group_id_fkey": (
             "group_invites",
             "group_id",
@@ -299,6 +353,18 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
             "planned_workouts",
             "created_by_user_id",
             "users.id",
+            "CASCADE",
+        ),
+        "planned_workouts_occurrence_id_fkey": (
+            "planned_workouts",
+            "occurrence_id",
+            "program_occurrences.id",
+            "CASCADE",
+        ),
+        "program_occurrences_assignment_id_fkey": (
+            "program_occurrences",
+            "assignment_id",
+            "program_assignments.id",
             "CASCADE",
         ),
         "coaching_groups_owner_id_fkey": ("coaching_groups", "owner_id", "users.id", "RESTRICT"),
@@ -374,7 +440,30 @@ def test_foreign_keys_reference_expected_columns_and_on_delete_actions() -> None
         ("payments", {"ck_payments_amount"}, CheckConstraint),
         ("auth_refresh_tokens", {"uq_auth_refresh_tokens_token_hash"}, UniqueConstraint),
         ("planned_workouts", {"ck_planned_workouts_interval"}, CheckConstraint),
+        ("planned_workouts", {"uq_planned_workouts_occurrence_id"}, UniqueConstraint),
+        ("program_occurrences", {"uq_program_occurrences_identity"}, UniqueConstraint),
+        (
+            "program_occurrences",
+            {
+                "ck_program_occurrences_identity_bounds",
+                "ck_program_occurrences_nominal_interval",
+                "ck_program_occurrences_state",
+            },
+            CheckConstraint,
+        ),
         ("group_messages", {"ck_group_messages_body_length"}, CheckConstraint),
+        (
+            "program_assignments",
+            {
+                "ck_program_assignments_one_target",
+                "ck_program_assignments_personal_assigner",
+                "ck_program_assignments_cycle_days",
+                "ck_program_assignments_versions",
+                "ck_program_assignments_snapshot_items",
+                "ck_program_assignments_lifecycle",
+            },
+            CheckConstraint,
+        ),
     ],
 )
 def test_named_constraints_are_registered(
@@ -403,10 +492,22 @@ def test_important_indexes_and_functional_email_index_are_registered() -> None:
             "ix_payments_user_id",
             "uq_payments_user_id_idempotency_key",
         },
-        "planned_workouts": {"ix_planned_workouts_creator_starts_at"},
+        "planned_workouts": {
+            "ix_planned_workouts_creator_starts_at",
+            "ix_planned_workouts_generated_starts_at",
+        },
+        "program_occurrences": {"ix_program_occurrences_assignment_state_nominal_date"},
+        "program_assignments": {
+            "ix_program_assignments_personal_id",
+            "ix_program_assignments_group_id",
+            "ix_program_assignments_active_id",
+            "uq_program_assignments_ongoing_personal",
+            "uq_program_assignments_ongoing_group",
+        },
         "coaching_groups": {"ix_coaching_groups_discovery_owner_id"},
         "group_memberships": {
             "ix_group_memberships_active_user_group",
+            "ix_group_memberships_user_group_joined_at",
             "uq_group_memberships_active_group_user",
         },
         "group_messages": {"ix_group_messages_group_id_id"},

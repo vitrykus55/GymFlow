@@ -462,10 +462,11 @@ def test_calendar_revision_round_trip_preserves_the_preexisting_schema_and_booki
         assert set(inspect(isolated_engine).get_table_names()) == existing_tables | {
             "planned_workouts"
         }
+        legacy_workouts = Table("planned_workouts", MetaData(), autoload_with=isolated_engine)
         with Session(isolated_engine) as db, db.begin():
             assert db.get_one(Booking, booking_id).class_session.class_type.name == "Mobility"
-            db.add(
-                PlannedWorkout(
+            db.execute(
+                legacy_workouts.insert().values(
                     created_by_user_id=user_id,
                     title="Migrated workout",
                     starts_at=datetime.fromisoformat(WORKOUT["starts_at"]),
@@ -473,7 +474,7 @@ def test_calendar_revision_round_trip_preserves_the_preexisting_schema_and_booki
                 )
             )
         with Session(isolated_engine) as db:
-            assert db.scalar(select(PlannedWorkout.title)) == "Migrated workout"
+            assert db.scalar(select(legacy_workouts.c.title)) == "Migrated workout"
 
         command.downgrade(config, parent)
         assert set(inspect(isolated_engine).get_table_names()) == existing_tables
