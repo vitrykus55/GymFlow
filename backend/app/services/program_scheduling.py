@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import Select, select, tuple_
@@ -9,6 +9,8 @@ from app.models.program_assignment import ProgramAssignment
 from app.models.program_occurrence import ProgramOccurrence
 from app.schemas.programs import CycleItemResponse
 from app.services import recurrence
+
+LATE_START_GRACE = timedelta(minutes=2)
 
 
 def snapshot_items(assignment: ProgramAssignment) -> list[CycleItemResponse]:
@@ -23,13 +25,19 @@ def occurrence_rows(assignment_id: int) -> Select[tuple[ProgramOccurrence, Plann
     )
 
 
-def materialize_window(db: Session, assignment: ProgramAssignment, now: datetime) -> int:
+def materialize_window(
+    db: Session, assignment: ProgramAssignment, now: datetime, *, allow_late_starts: bool = False
+) -> int:
     """Create missing slots atomically. Caller owns the transaction and assignment lock."""
     if assignment.status != "active":
         return 0
     zone = ZoneInfo(assignment.time_zone)
     start, end = recurrence.local_horizon(now, zone, assignment.cycle_days)
-    cutoff = max(now, assignment.generation_not_before)
+    earliest_start = now
+    if allow_late_starts:
+        # A schedule edit or shift can move a slot into the past. Keep that change forward-only.
+        earliest_start = max(now - LATE_START_GRACE, assignment.updated_at)
+    cutoff = max(earliest_start, assignment.generation_not_before)
     slots = [
         slot
         for slot in recurrence.slots_between(

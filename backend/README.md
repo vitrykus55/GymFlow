@@ -467,8 +467,14 @@ On December 10, a three-day cycle covers December 10–12. December 13 enters th
 December 11. In the weekly activation example, only December 14–20 are in the initial horizon.
 The December 21 leg workout gets its own ID when it enters the window on December 15. A workout
 may end outside the horizon. An anchor beyond today's window is valid and starts generating
-when it enters range. Activation and recovery fill eligible upcoming starts. Previously stored
-history survives downtime, and missing past starts are left unfilled.
+when it enters range.
+
+Each worker pass can fill a missing start within the current local-date horizon up to two minutes
+after its nominal start, inclusive. For example, a Warsaw workout at midnight is outside the
+horizon at 23:59:40 and eligible at 00:00:10. Its start stays at 00:00. Activation, resume, and
+schedule changes still apply their own cutoff, so a worker cannot fill a start that preceded
+the change. Startup and one-shot passes use the same two-minute limit. After longer downtime,
+the worker leaves older missing starts unfilled and preserves stored history.
 
 ### Frontend walkthrough
 
@@ -482,7 +488,8 @@ history survives downtime, and missing past starts are left unfilled.
 
 ### Running the workout scheduler
 
-The dedicated process runs a pass at startup and waits 60 seconds between passes. Each pass
+The dedicated process runs a pass at startup and waits 60 seconds between passes. The two-minute
+limit includes both the configured wait and any processing delay for an assignment. Each pass
 pages through active assignments in batches of 100 by default. Per-assignment transactions
 commit the workout and its occurrence together. Locked assignments defer to a later pass.
 Failures roll back that assignment and the pass continues. The process logs summary counts and

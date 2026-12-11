@@ -92,8 +92,8 @@ def _hold_worker(monkeypatch: pytest.MonkeyPatch) -> tuple[Event, Event, list[in
     pids: list[int] = []
     real_materialize = worker.materialize_window
 
-    def hold(db, assignment, now):
-        result = real_materialize(db, assignment, now)
+    def hold(db, assignment, now, *, allow_late_starts):
+        result = real_materialize(db, assignment, now, allow_late_starts=allow_late_starts)
         pids.append(db.scalar(text("select pg_backend_pid()")))
         entered.set()
         assert release.wait(10), "Test failed to release the worker transaction"
@@ -229,8 +229,8 @@ def test_worker_rolls_back_both_rows_and_continues_then_retries(
     before = _committed(api, first)
     clock[0] += timedelta(days=1)
 
-    def fail_after_flush(db, assignment, now):
-        result = recurrence_materializer(db, assignment, now)
+    def fail_after_flush(db, assignment, now, *, allow_late_starts):
+        result = recurrence_materializer(db, assignment, now, allow_late_starts=allow_late_starts)
         if assignment.id == first:
             assert result == 1
             raise RuntimeError("Simulated failure after flushing occurrence and workout")

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -35,7 +35,7 @@ class Clock:
     now: datetime
 
     def set(self, stamp: str) -> None:
-        self.now = _instant(stamp)
+        self.now = _instant(stamp).astimezone(UTC)
 
 
 @dataclass
@@ -273,6 +273,102 @@ def test_one_day_window_ignores_past_starts_and_allows_overnight_workout(
     clock.set("2026-12-11T07:00:00Z")
     assert personal.run_worker() == 1
     assert [row[0].title for row in personal.rows(assignment)] == ["Overnight", "Overnight"]
+
+
+def test_worker_materializes_midnight_workout_between_passes(
+    personal: PersonalProgram, clock: Clock
+) -> None:
+    item = _item("Midnight session", 1, "00:00")
+    template = personal.create(1, [item])
+    assignment = personal.activate(template, "2026-12-11")
+
+    clock.set("2026-12-10T23:59:40+01:00")
+    assert personal.run_worker() == 0
+    assert personal.rows(assignment) == personal.events() == []
+
+    clock.set("2026-12-11T00:00:10+01:00")
+    assert personal.run_worker() == 1
+    ((workout, occurrence),) = personal.rows(assignment)
+    (event,) = personal.events()
+    _assert_workout(
+        event,
+        workout,
+        occurrence,
+        item,
+        _instant("2026-12-11T00:00:00+01:00"),
+        personal.user.id,
+        0,
+    )
+
+    assert personal.run_worker() == 0
+    assert [(row.id, slot.id) for row, slot in personal.rows(assignment)] == [
+        (workout.id, occurrence.id)
+    ]
+    assert personal.events() == [event]
+
+
+@pytest.mark.parametrize(
+    ("seconds", "expected_titles"),
+    [(0, ["Midnight session", "Evening session"]), (1, ["Evening session"])],
+    ids=["at-grace-limit", "past-grace-limit"],
+)
+def test_worker_limits_late_starts_to_two_minutes(
+    personal: PersonalProgram, clock: Clock, seconds: int, expected_titles: list[str]
+) -> None:
+    template = personal.create(
+        1, [_item("Midnight session", 1, "00:00"), _item("Evening session", 1, "18:00")]
+    )
+    assignment = personal.activate(template, "2026-12-11")
+    assert personal.rows(assignment) == []
+
+    clock.set(f"2026-12-11T00:02:{seconds:02d}+01:00")
+    assert personal.run_worker() == len(expected_titles)
+    assert [workout.title for workout, _ in personal.rows(assignment)] == expected_titles
+
+
+@pytest.mark.parametrize("command", ["activate", "resume"])
+def test_worker_respects_lifecycle_cutoff_after_midnight_start(
+    personal: PersonalProgram, clock: Clock, command: str
+) -> None:
+    template = personal.create(1, [_item("Midnight session", 1, "00:00")])
+    anchor = "2026-12-11"
+    if command == "resume":
+        assignment = personal.activate(template, anchor)
+        assignment = personal.command(assignment, "pause")
+
+    clock.set("2026-12-10T23:59:40+01:00")
+    assert personal.run_worker() == 0
+
+    clock.set("2026-12-11T00:00:10+01:00")
+    if command == "resume":
+        assignment = personal.command(assignment, "resume")
+    else:
+        assignment = personal.activate(template, anchor)
+
+    assert personal.run_worker() == 0
+    assert personal.rows(assignment) == personal.events() == []
+
+
+def test_worker_respects_recent_backwards_shift_after_midnight_start(
+    personal: PersonalProgram, clock: Clock
+) -> None:
+    template = personal.create(1, [_item("Midnight session", 1, "00:00")])
+    assignment = personal.activate(template, "2026-12-12")
+
+    clock.set("2026-12-11T00:00:10+01:00")
+    shifted = personal.command(assignment, "shift", days=-1)
+    assert shifted["anchor_date"] == "2026-12-11"
+    assert personal.rows(shifted) == []
+
+    clock.set("2026-12-11T00:00:11+01:00")
+    assert personal.run_worker() == 0
+    assert personal.rows(shifted) == personal.events() == []
+
+    clock.set("2026-12-12T00:00:10+01:00")
+    assert personal.run_worker() == 1
+    ((workout, occurrence),) = personal.rows(shifted)
+    assert occurrence.cycle_index == 1
+    assert workout.starts_at == _instant("2026-12-12T00:00:00+01:00")
 
 
 def test_three_day_window_queues_a_future_anchor_until_its_date_enters(

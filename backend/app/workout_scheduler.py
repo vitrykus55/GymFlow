@@ -76,7 +76,9 @@ def run_generation_pass(
                     if assignment.status != "active" or (group and group.archived_at is not None):
                         result.deferred += 1
                         continue
-                    created = materialize_window(db, assignment, recurrence.now_utc())
+                    created = materialize_window(
+                        db, assignment, recurrence.now_utc(), allow_late_starts=True
+                    )
             except Exception as exc:
                 result.failed += 1
                 logger.warning(
