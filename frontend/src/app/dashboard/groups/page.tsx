@@ -8,13 +8,13 @@ import { CreateGroupDialog, JoinGroupDialog } from "@/components/groups/group-di
 import { ChevronIcon, PlusIcon, SearchIcon, UsersIcon } from "@/components/icons";
 import {
   Banner,
+  button,
   CodeChip,
   EmptyState,
   ErrorText,
   inputClass,
   Pill,
   primaryButton,
-  secondaryButton,
   Skeleton,
 } from "@/components/ui";
 import { ApiError, errorMessage } from "@/lib/api";
@@ -199,7 +199,7 @@ export default function GroupsPage() {
                   <button
                     type="submit"
                     disabled={!query.trim() || search.state === "loading"}
-                    className={`${primaryButton} sm:mt-1.5`}
+                    className={`${button()} sm:mt-1.5`}
                   >
                     {search.state === "loading" ? "Searching…" : "Search"}
                   </button>
@@ -279,7 +279,7 @@ export default function GroupsPage() {
                               type="button"
                               disabled={busyInvite === inv.id}
                               onClick={() => void respond(inv, true)}
-                              className={`${primaryButton} px-4 py-2`}
+                              className={button("primary", "sm")}
                             >
                               Accept
                             </button>
@@ -287,7 +287,7 @@ export default function GroupsPage() {
                               type="button"
                               disabled={busyInvite === inv.id}
                               onClick={() => void respond(inv, false)}
-                              className={`${secondaryButton} bg-surface px-4 py-2`}
+                              className={button("light", "sm")}
                             >
                               Decline
                             </button>
@@ -405,7 +405,7 @@ function DiscoveryRow({
         {group.description && <p className="mt-1 line-clamp-2 text-sm">{group.description}</p>}
       </div>
       {isMine ? (
-        <Link href={`/dashboard/groups/${group.public_code}`} className={`${secondaryButton} bg-surface`}>
+        <Link href={`/dashboard/groups/${group.public_code}`} className={button("light")}>
           Open
         </Link>
       ) : group.can_join ? (

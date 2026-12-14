@@ -231,7 +231,7 @@ export function ProgramEditorDialog({
         </div>
 
         <ErrorText>{error}</ErrorText>
-        <div className="sticky bottom-0 -mx-6 -mb-6 flex justify-end gap-3 border-t border-line bg-surface px-6 py-4 sm:-mx-8 sm:-mb-8 sm:px-8">
+        <div className="sticky -bottom-6 -mx-6 -mb-6 flex justify-end gap-3 border-t border-line bg-surface px-6 py-4 sm:-bottom-8 sm:-mx-8 sm:-mb-8 sm:px-8">
           <button type="button" onClick={onClose} className={secondaryButton}>
             Cancel
           </button>
@@ -259,7 +259,7 @@ function ItemRow({
 }) {
   return (
     <div className="rounded-xl bg-surface p-2.5">
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 sm:grid-cols-[110px_90px_minmax(0,1fr)_auto]">
+      <div className="grid grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_auto] gap-2 sm:grid-cols-[136px_96px_minmax(0,1fr)_auto]">
         <label className="min-w-0">
           <span className="sr-only">Start time</span>
           <input

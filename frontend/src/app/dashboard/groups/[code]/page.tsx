@@ -10,13 +10,12 @@ import { ChevronIcon, ClipboardIcon, PlusIcon } from "@/components/icons";
 import {
   Avatar,
   Banner,
+  button,
   CodeChip,
   ConfirmDialog,
   EmptyState,
   ErrorText,
   Pill,
-  primaryButton,
-  secondaryButton,
   Skeleton,
 } from "@/components/ui";
 import { ApiError, errorMessage } from "@/lib/api";
@@ -215,22 +214,22 @@ export default function GroupPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             {p.can_invite && !archived && (
-              <button type="button" onClick={() => setInviting(true)} className={`${primaryButton} bg-lime text-ink hover:bg-lime-strong`}>
+              <button type="button" onClick={() => setInviting(true)} className={button("lime")}>
                 <PlusIcon width={16} height={16} /> Invite
               </button>
             )}
             {(p.can_edit || p.can_rotate_password) && !archived && (
-              <button type="button" onClick={() => setEditing(true)} className={`${secondaryButton} bg-white/10 text-white hover:bg-white/20`}>
+              <button type="button" onClick={() => setEditing(true)} className={button("glass")}>
                 Edit
               </button>
             )}
             {p.can_leave && (
-              <button type="button" onClick={() => setConfirm({ kind: "leave" })} className={`${secondaryButton} bg-white/10 text-white hover:bg-white/20`}>
+              <button type="button" onClick={() => setConfirm({ kind: "leave" })} className={button("glass")}>
                 Leave
               </button>
             )}
             {p.can_archive && !archived && (
-              <button type="button" onClick={() => setConfirm({ kind: "archive" })} className={`${secondaryButton} bg-white/10 text-white hover:bg-red-500/80`}>
+              <button type="button" onClick={() => setConfirm({ kind: "archive" })} className={button("glass-danger")}>
                 Archive
               </button>
             )}

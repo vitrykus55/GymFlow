@@ -113,7 +113,7 @@ export function Modal({
   onClose: () => void;
   title: ReactNode;
   children: ReactNode;
-  size?: "md" | "lg";
+  size?: "md" | "wide" | "lg";
 }) {
   const id = useId();
 
@@ -138,7 +138,7 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={id}
         className={`max-h-[92vh] w-full overflow-y-auto rounded-3xl bg-surface p-6 shadow-2xl sm:p-8 ${
-          size === "lg" ? "max-w-3xl" : "max-w-md"
+          size === "lg" ? "max-w-3xl" : size === "wide" ? "max-w-lg" : "max-w-md"
         }`}
         onClick={(e) => e.stopPropagation()}
       >
@@ -305,4 +305,24 @@ export function ConfirmDialog({
       </div>
     </Modal>
   );
+}
+
+const BUTTON_BASE =
+  "inline-flex items-center justify-center gap-2 rounded-full font-bold transition disabled:cursor-not-allowed disabled:opacity-50";
+const BUTTON_TONES = {
+  primary: "bg-ink text-white hover:bg-black",
+  secondary: "bg-canvas text-ink hover:bg-line",
+  light: "bg-surface text-ink ring-1 ring-line hover:ring-ink",
+  lime: "bg-lime text-ink hover:bg-lime-strong",
+  glass: "bg-white/10 text-white hover:bg-white/20",
+  "glass-danger": "bg-white/10 text-white hover:bg-red-500/80",
+};
+const BUTTON_SIZES = { md: "px-6 py-3 text-sm", sm: "px-4 py-2 text-sm" };
+
+/** Button classes without conflicting utilities (so tone and size never fight). */
+export function button(
+  tone: keyof typeof BUTTON_TONES = "primary",
+  size: keyof typeof BUTTON_SIZES = "md",
+): string {
+  return `${BUTTON_BASE} ${BUTTON_TONES[tone]} ${BUTTON_SIZES[size]}`;
 }

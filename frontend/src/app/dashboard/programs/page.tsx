@@ -10,6 +10,7 @@ import { ProgramEditorDialog } from "@/components/programs/program-editor";
 import { SchedulePreview } from "@/components/programs/schedule-preview";
 import {
   Banner,
+  button,
   ConfirmDialog,
   EmptyState,
   ErrorText,
@@ -446,10 +447,10 @@ function TemplateCard({
       {template.description && <p className="mt-3 line-clamp-2 text-sm text-ink/80">{template.description}</p>}
       <CycleStrip cycleDays={template.cycle_days} days={days} />
       <div className="mt-auto flex flex-wrap gap-2 pt-4">
-        <button type="button" onClick={onStart} className={`${primaryButton} px-5 py-2.5 ${highlightStart ? "ring-4 ring-lime" : ""}`}>
+        <button type="button" onClick={onStart} className={`${button("primary", "sm")} ${highlightStart ? "ring-4 ring-lime" : ""}`}>
           Start
         </button>
-        <button type="button" onClick={onEdit} className={`${secondaryButton} px-5 py-2.5`}>
+        <button type="button" onClick={onEdit} className={button("secondary", "sm")}>
           Edit
         </button>
         <button type="button" onClick={onArchive} className="ml-auto px-2 text-sm font-semibold text-muted hover:text-red-600">
@@ -557,27 +558,27 @@ function ScheduleCard({
             type="button"
             onClick={() => setOpen((v) => !v)}
             aria-expanded={open}
-            className={`${secondaryButton} px-4 py-2`}
+            className={button("secondary", "sm")}
           >
             {open ? "Hide upcoming" : "Upcoming"}
           </button>
         )}
         {manage && (
           <>
-            <button type="button" onClick={onEdit} disabled={busy} className={`${secondaryButton} px-4 py-2`}>
+            <button type="button" onClick={onEdit} disabled={busy} className={button("secondary", "sm")}>
               Edit
             </button>
             {a.status === "active" && (
-              <button type="button" onClick={onShift} disabled={busy} className={`${secondaryButton} px-4 py-2`}>
+              <button type="button" onClick={onShift} disabled={busy} className={button("secondary", "sm")}>
                 Shift cycle
               </button>
             )}
             {a.status === "active" ? (
-              <button type="button" onClick={onPause} disabled={busy} className={`${secondaryButton} px-4 py-2`}>
+              <button type="button" onClick={onPause} disabled={busy} className={button("secondary", "sm")}>
                 Pause
               </button>
             ) : (
-              <button type="button" onClick={onResume} disabled={busy} className={`${primaryButton} px-4 py-2`}>
+              <button type="button" onClick={onResume} disabled={busy} className={button("primary", "sm")}>
                 Resume
               </button>
             )}

@@ -254,7 +254,7 @@ export function WorkoutDetailsDialog({
   }
 
   return (
-    <Modal open onClose={onClose} title={event.title}>
+    <Modal open onClose={onClose} title={event.title} size={fromProgram ? "wide" : "md"}>
       <p className="mt-1 text-sm text-muted">{when}</p>
       {source.kind !== "manual" && (
         <div className="mt-4 flex items-start gap-3 rounded-2xl bg-ink px-4 py-3 text-sm text-white">
