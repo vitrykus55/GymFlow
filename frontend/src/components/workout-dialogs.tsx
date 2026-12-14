@@ -2,13 +2,19 @@
 
 import { useState, type FormEvent } from "react";
 
+import Link from "next/link";
+
+import { RepeatIcon, UsersIcon } from "@/components/icons";
 import { Field, inputClass, Modal, primaryButton, secondaryButton } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { toOffsetISO, type CalendarEvent, type WorkoutInput } from "@/lib/calendar";
 import { formatTime, toDateInput } from "@/lib/date";
+import type { EventSource } from "@/lib/program-sources";
 
 export type WorkoutDraft = {
   id?: number; // set when editing
+  /** Editing one repeat of a program workout: only this occurrence changes. */
+  occurrence?: boolean;
   title: string;
   description: string;
   start: Date;
@@ -106,7 +112,16 @@ export function WorkoutFormDialog({
   }
 
   return (
-    <Modal open onClose={onClose} title={editing ? "Edit workout" : "New workout"}>
+    <Modal
+      open
+      onClose={onClose}
+      title={draft.occurrence ? "Edit this workout" : editing ? "Edit workout" : "New workout"}
+    >
+      {draft.occurrence && (
+        <p className="mt-1 text-sm text-muted">
+          Only this repeat changes. To change every repeat, edit the schedule in Programs.
+        </p>
+      )}
       <form className="mt-5 space-y-4" onSubmit={submit}>
         <Field
           label="Title"
@@ -195,11 +210,13 @@ export function WorkoutFormDialog({
 /** Read-only view of a workout ("page" with its notes), with edit and delete actions. */
 export function WorkoutDetailsDialog({
   event,
+  source = { kind: "manual" },
   onClose,
   onEdit,
   onDelete,
 }: {
   event: CalendarEvent;
+  source?: EventSource;
   onClose: () => void;
   onEdit: () => void;
   onDelete: () => Promise<void>;
@@ -214,6 +231,12 @@ export function WorkoutDetailsDialog({
     ? `${start.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric" })} · ${toTimeInput(start)}–${toTimeInput(end)}`
     : `${start.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })} – ${end.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}`;
 
+  const fromProgram = source.kind !== "manual";
+  const changed = event.program?.overrides;
+  const changedParts = changed
+    ? [changed.time && "time", changed.title && "title", changed.description && "notes"].filter(Boolean)
+    : [];
+
   async function remove() {
     if (!confirming) {
       setConfirming(true);
@@ -225,7 +248,7 @@ export function WorkoutDetailsDialog({
       await onDelete();
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not delete the workout.");
+      setError(err instanceof Error ? err.message : `Could not ${fromProgram ? "skip" : "delete"} the workout.`);
       setDeleting(false);
     }
   }
@@ -233,6 +256,41 @@ export function WorkoutDetailsDialog({
   return (
     <Modal open onClose={onClose} title={event.title}>
       <p className="mt-1 text-sm text-muted">{when}</p>
+      {source.kind !== "manual" && (
+        <div className="mt-4 flex items-start gap-3 rounded-2xl bg-ink px-4 py-3 text-sm text-white">
+          {source.kind === "group" ? (
+            <UsersIcon width={18} height={18} className="mt-0.5 shrink-0 text-lime" />
+          ) : (
+            <RepeatIcon width={18} height={18} className="mt-0.5 shrink-0 text-lime" />
+          )}
+          <div className="min-w-0">
+            <p className="font-semibold">
+              {source.kind === "group" ? (
+                <>
+                  Group program ·{" "}
+                  <Link href={`/dashboard/groups/${source.groupCode}`} className="underline">
+                    {source.groupName ?? "Group"}
+                  </Link>
+                </>
+              ) : (
+                "Personal program"
+              )}
+            </p>
+            <p className="text-white/70">
+              {source.programName ?? "Repeating schedule"} ·{" "}
+              <Link
+                href={`/dashboard/programs?tab=schedules&open=${source.assignmentId}`}
+                className="font-semibold text-lime underline"
+              >
+                Open schedule
+              </Link>
+            </p>
+            {changedParts.length > 0 && (
+              <p className="mt-1 text-xs text-white/60">Changed for this repeat: {changedParts.join(", ")}</p>
+            )}
+          </div>
+        </div>
+      )}
       <div className="mt-5 max-h-[50vh] overflow-y-auto rounded-2xl bg-canvas p-4 text-sm leading-relaxed whitespace-pre-wrap">
         {event.description || <span className="text-muted">No notes yet.</span>}
       </div>
@@ -251,15 +309,30 @@ export function WorkoutDetailsDialog({
               confirming ? "bg-red-600 text-white hover:bg-red-700" : "text-red-600 hover:bg-red-50"
             }`}
           >
-            {deleting ? "Deleting…" : confirming ? "Delete for good?" : "Delete"}
+            {fromProgram
+              ? deleting
+                ? "Skipping…"
+                : confirming
+                  ? "Skip this one?"
+                  : "Skip this occurrence"
+              : deleting
+                ? "Deleting…"
+                : confirming
+                  ? "Delete for good?"
+                  : "Delete"}
           </button>
         )}
         <button type="button" onClick={onClose} className={secondaryButton}>
           Close
         </button>
+        {fromProgram && !event.can_edit && !event.can_delete && (
+          <p className="mr-auto text-xs text-muted">
+            {source.kind === "group" ? "Managed by the group's coaches." : "This schedule is paused or ended."}
+          </p>
+        )}
         {event.can_edit && (
           <button type="button" onClick={onEdit} className={primaryButton}>
-            Edit
+            {fromProgram ? "Edit this workout" : "Edit"}
           </button>
         )}
       </div>

@@ -89,3 +89,8 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 
   return res.json() as Promise<T>;
 }
+
+/** A readable message for any thrown value. */
+export function errorMessage(err: unknown, fallback = "Something went wrong."): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}

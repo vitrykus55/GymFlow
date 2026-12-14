@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { ChevronIcon, PlusIcon } from "@/components/icons";
+import { ChevronIcon, PlusIcon, RepeatIcon, UsersIcon } from "@/components/icons";
 import { Banner, primaryButton, Skeleton } from "@/components/ui";
 import { WeekCalendar } from "@/components/week-calendar";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/components/workout-dialogs";
 import { useWeekEvents, type CalendarEvent } from "@/lib/calendar";
 import { addDays, now, startOfWeek } from "@/lib/date";
+import { useProgramSources } from "@/lib/program-sources";
 
 function weekLabel(weekStart: Date): string {
   const end = addDays(weekStart, 6);
@@ -28,6 +29,7 @@ export default function CalendarPage() {
   const [weekShift, setWeekShift] = useState(0);
   const weekStart = addDays(startOfWeek(today), weekShift * 7);
   const { events, loading, error, create, update, remove } = useWeekEvents(weekStart);
+  const sourceOf = useProgramSources();
 
   const [draft, setDraft] = useState<WorkoutDraft | null>(null);
   const [draftKey, setDraftKey] = useState(0);
@@ -61,6 +63,7 @@ export default function CalendarPage() {
     if (!selected) return;
     openDraft({
       id: selected.id,
+      occurrence: !!selected.program,
       title: selected.title,
       description: selected.description ?? "",
       start: new Date(selected.starts_at),
@@ -149,9 +152,19 @@ export default function CalendarPage() {
             />
           )}
         </div>
-        <p className="mt-4 hidden text-xs text-muted md:block">
-          Click an empty slot to plan a workout, or a workout to see its notes.
-        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted">
+          <span className="hidden md:inline">Click an empty slot to plan a workout, or a workout to see its notes.</span>
+          <span className="flex items-center gap-1.5 md:ml-auto">
+            <span className="size-3 rounded bg-lime" /> Your workout
+          </span>
+          <span className="flex items-center gap-1.5">
+            <RepeatIcon width={13} height={13} /> From a program
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="grid size-3 place-items-center rounded bg-ink" />
+            <UsersIcon width={13} height={13} /> Group program
+          </span>
+        </div>
       </section>
 
       {draft && (
@@ -166,6 +179,7 @@ export default function CalendarPage() {
       {selected && (
         <WorkoutDetailsDialog
           event={selected}
+          source={sourceOf(selected)}
           onClose={() => setSelected(null)}
           onEdit={editSelected}
           onDelete={() => remove(selected.id)}

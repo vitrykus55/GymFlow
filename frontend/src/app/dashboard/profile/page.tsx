@@ -5,7 +5,7 @@ import { useEffect, useState, type FormEvent } from "react";
 
 import { CheckIcon } from "@/components/icons";
 import { MembershipCard } from "@/components/membership-card";
-import { Avatar, Banner, Field, primaryButton, secondaryButton, Skeleton } from "@/components/ui";
+import { Avatar, Banner, CodeChip, Field, primaryButton, secondaryButton, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { formatDate, now, toDateInput } from "@/lib/date";
@@ -271,6 +271,13 @@ export default function ProfilePage() {
                 </span>
               </div>
             </div>
+            {(profile?.public_code ?? user?.public_code) && (
+              <div className="mt-5">
+                <p className="text-sm font-semibold">Your user code</p>
+                <p className="mb-2 text-xs text-muted">Coaches use it to invite you to a group.</p>
+                <CodeChip code={(profile?.public_code ?? user?.public_code) as string} />
+              </div>
+            )}
             <dl className="mt-5 divide-y divide-line text-sm">
               <div className="flex justify-between py-3">
                 <dt className="text-muted">Phone</dt>

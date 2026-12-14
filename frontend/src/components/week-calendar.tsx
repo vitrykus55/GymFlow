@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-import { CheckIcon, PlusIcon } from "@/components/icons";
+import { CheckIcon, PlusIcon, RepeatIcon, UsersIcon } from "@/components/icons";
 import type { CalendarEvent } from "@/lib/calendar";
 import { addDays, formatTime, isSameDay } from "@/lib/date";
 
@@ -21,6 +21,19 @@ type Props = {
   scrollToHour?: number;
   maxHeight?: number;
 };
+
+/** Colors by origin: manual and personal program = lime, group program = dark; past = muted. */
+function eventTone(event: CalendarEvent, done: boolean): { box: string; sub: string } {
+  if (done) return { box: "bg-canvas ring-line", sub: "text-ink/70" };
+  if (event.program?.group_code) return { box: "bg-ink text-white ring-ink", sub: "text-white/70" };
+  return { box: "bg-lime ring-lime-strong/60", sub: "text-ink/70" };
+}
+
+function SourceIcon({ event, size }: { event: CalendarEvent; size: number }) {
+  if (!event.program) return null;
+  const props = { width: size, height: size, strokeWidth: 2.5, className: "shrink-0 opacity-80" };
+  return event.program.group_code ? <UsersIcon {...props} /> : <RepeatIcon {...props} />;
+}
 
 type Placed = { event: CalendarEvent; start: Date; end: Date; lane: number; lanes: number };
 
@@ -175,6 +188,7 @@ export function WeekCalendar({
                     const top = Math.max(0, (startMin / 60) * rowHeight);
                     const bottom = Math.min(hours.length * rowHeight, (endMin / 60) * rowHeight);
                     const done = new Date(event.ends_at) <= today;
+                    const tone = eventTone(event, done);
                     return (
                       <button
                         key={event.id}
@@ -184,9 +198,7 @@ export function WeekCalendar({
                           onEventClick?.(event);
                         }}
                         title={event.title}
-                        className={`absolute z-10 overflow-hidden rounded-lg px-2 py-1 text-left text-xs ring-1 transition hover:z-30 hover:shadow-md ${
-                          done ? "bg-canvas ring-line" : "bg-lime ring-lime-strong/60"
-                        }`}
+                        className={`absolute z-10 overflow-hidden rounded-lg px-2 py-1 text-left text-xs ring-1 transition hover:z-30 hover:shadow-md ${tone.box}`}
                         style={{
                           top: top + 1,
                           height: Math.max(rowHeight / 2, bottom - top) - 2,
@@ -196,9 +208,10 @@ export function WeekCalendar({
                       >
                         <p className="flex items-center gap-1 truncate font-bold">
                           {done && <CheckIcon width={11} height={11} strokeWidth={3} />}
-                          {event.title}
+                          <SourceIcon event={event} size={11} />
+                          <span className="truncate">{event.title}</span>
                         </p>
-                        <p className="truncate text-ink/70">{timeRange(start, end)}</p>
+                        <p className={`truncate ${tone.sub}`}>{timeRange(start, end)}</p>
                       </button>
                     );
                   })}
@@ -250,12 +263,13 @@ export function WeekCalendar({
                         type="button"
                         onClick={() => onEventClick?.(event)}
                         className={`flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left ${
-                          done ? "bg-canvas" : "bg-lime"
+                          eventTone(event, done).box
                         }`}
                       >
                         <span className="w-24 shrink-0 text-xs font-semibold tabular-nums">
                           {timeRange(start, end)}
                         </span>
+                        <SourceIcon event={event} size={14} />
                         <span className="truncate font-bold">{event.title}</span>
                         {done && <CheckIcon width={14} height={14} strokeWidth={3} className="ml-auto" />}
                       </button>

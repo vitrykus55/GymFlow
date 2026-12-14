@@ -107,11 +107,13 @@ export function Modal({
   onClose,
   title,
   children,
+  size = "md",
 }: {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
   children: ReactNode;
+  size?: "md" | "lg";
 }) {
   const id = useId();
 
@@ -135,7 +137,9 @@ export function Modal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={id}
-        className="w-full max-w-md rounded-3xl bg-surface p-6 shadow-2xl sm:p-8"
+        className={`max-h-[92vh] w-full overflow-y-auto rounded-3xl bg-surface p-6 shadow-2xl sm:p-8 ${
+          size === "lg" ? "max-w-3xl" : "max-w-md"
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id={id} className="text-2xl font-extrabold tracking-tight">
@@ -144,5 +148,161 @@ export function Modal({
         {children}
       </div>
     </div>
+  );
+}
+
+/** A public code (usr_… / grp_… / prg_…) with a copy-to-clipboard button. */
+export function CodeChip({ code, label }: { code: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      // Clipboard can be blocked; the code is still selectable.
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 items-center gap-2 rounded-xl bg-canvas py-1.5 pr-1.5 pl-3">
+      {label && <span className="shrink-0 text-xs font-semibold text-muted">{label}</span>}
+      <code className="min-w-0 flex-1 truncate font-mono text-xs select-all">{code}</code>
+      <button
+        type="button"
+        onClick={() => void copy()}
+        className="shrink-0 rounded-lg bg-surface px-2.5 py-1 text-xs font-bold ring-1 ring-line hover:ring-ink"
+      >
+        {copied ? "Copied" : "Copy"}
+      </button>
+    </div>
+  );
+}
+
+/** Segmented tabs. */
+export function Tabs<T extends string>({
+  value,
+  onChange,
+  options,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: { value: T; label: ReactNode }[];
+}) {
+  return (
+    <div role="tablist" className="inline-flex flex-wrap gap-1 rounded-full bg-surface p-1 ring-1 ring-line">
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          role="tab"
+          aria-selected={value === o.value}
+          onClick={() => onChange(o.value)}
+          className={`rounded-full px-4 py-2 text-sm font-semibold transition ${
+            value === o.value ? "bg-ink text-white" : "text-ink/70 hover:bg-canvas"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Pill({
+  children,
+  tone = "neutral",
+}: {
+  children: ReactNode;
+  tone?: "neutral" | "lime" | "dark" | "amber" | "red";
+}) {
+  const tones = {
+    neutral: "bg-canvas text-ink/80",
+    lime: "bg-lime text-ink",
+    dark: "bg-ink text-white",
+    amber: "bg-amber-100 text-amber-900",
+    red: "bg-red-100 text-red-800",
+  };
+  return (
+    <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-bold ${tones[tone]}`}>
+      {children}
+    </span>
+  );
+}
+
+export function EmptyState({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="rounded-2xl border border-dashed border-line px-6 py-8 text-center">
+      <p className="font-bold">{title}</p>
+      {children && <div className="mt-1 text-sm text-muted">{children}</div>}
+    </div>
+  );
+}
+
+export function ErrorText({ children }: { children: ReactNode }) {
+  if (!children) return null;
+  return (
+    <p className="rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+      {children}
+    </p>
+  );
+}
+
+export const dangerButton =
+  "inline-flex items-center justify-center gap-2 rounded-full bg-red-600 px-6 py-3 text-sm font-bold text-white transition hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50";
+
+/** Yes/no dialog that runs an async action and shows its error. */
+export function ConfirmDialog({
+  title,
+  children,
+  confirmLabel,
+  danger = false,
+  onConfirm,
+  onClose,
+}: {
+  title: ReactNode;
+  children?: ReactNode;
+  confirmLabel: string;
+  danger?: boolean;
+  onConfirm: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function confirm() {
+    setBusy(true);
+    setError("");
+    try {
+      await onConfirm();
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : "Something went wrong.");
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={title}>
+      {children && <div className="mt-2 text-sm text-muted">{children}</div>}
+      {error && (
+        <div className="mt-4">
+          <ErrorText>{error}</ErrorText>
+        </div>
+      )}
+      <div className="mt-6 flex justify-end gap-3">
+        <button type="button" onClick={onClose} className={secondaryButton}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void confirm()}
+          className={danger ? dangerButton : primaryButton}
+        >
+          {busy ? "Working…" : confirmLabel}
+        </button>
+      </div>
+    </Modal>
   );
 }
