@@ -10,11 +10,9 @@ import {
   CardIcon,
   ChartIcon,
   ClipboardIcon,
-  DumbbellIcon,
   HelpIcon,
   HomeIcon,
   LogoutIcon,
-  MessageIcon,
   SearchIcon,
   SettingsIcon,
   UserIcon,
@@ -38,22 +36,27 @@ const NAV: Record<UserRole, NavItem[]> = {
   client: [
     { label: "Overview", icon: HomeIcon, href: "/dashboard" },
     { label: "My calendar", icon: CalendarIcon, href: "/dashboard/calendar" },
-    { label: "Workout plan", icon: DumbbellIcon },
+    { label: "Groups", icon: UsersIcon, href: "/dashboard/groups" },
+    { label: "Programs", icon: ClipboardIcon, href: "/dashboard/programs" },
     { label: "Progress", icon: ChartIcon },
-    { label: "Messages", icon: MessageIcon },
     { label: "Membership", icon: CardIcon, href: "/dashboard/membership" },
     PROFILE,
   ],
   coach: [
     { label: "Overview", icon: HomeIcon, href: "/dashboard" },
     { label: "My calendar", icon: CalendarIcon, href: "/dashboard/calendar" },
-    { label: "Clients", icon: UsersIcon },
-    { label: "Programs", icon: ClipboardIcon },
+    { label: "Groups", icon: UsersIcon, href: "/dashboard/groups" },
+    { label: "Programs", icon: ClipboardIcon, href: "/dashboard/programs" },
+    { label: "Progress", icon: ChartIcon },
     { label: "Membership", icon: CardIcon, href: "/dashboard/membership" },
-    { label: "Messages", icon: MessageIcon },
     PROFILE,
   ],
 };
+
+/** Sections stay highlighted on their sub-pages (e.g. a single group). */
+function isActive(pathname: string, href: string): boolean {
+  return href === "/dashboard" ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+}
 
 const SEARCH_PLACEHOLDER: Record<UserRole, string> = {
   client: "Search workouts, programs, or help…",
@@ -99,9 +102,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <Link
                 key={label}
                 href={href}
-                aria-current={pathname === href ? "page" : undefined}
+                aria-current={isActive(pathname, href) ? "page" : undefined}
                 className={`${navItemClass} ${
-                  pathname === href ? "bg-lime font-bold" : "text-ink/80 hover:bg-canvas"
+                  isActive(pathname, href) ? "bg-lime font-bold" : "text-ink/80 hover:bg-canvas"
                 }`}
               >
                 <Icon />
@@ -187,7 +190,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               key={label}
               href={href ?? "/dashboard"}
               className={`flex shrink-0 items-center gap-2 rounded-full px-4 py-2 text-sm ${
-                pathname === href ? "bg-lime font-bold" : "bg-surface text-ink/80"
+                href && isActive(pathname, href) ? "bg-lime font-bold" : "bg-surface text-ink/80"
               }`}
             >
               <Icon width={16} height={16} />

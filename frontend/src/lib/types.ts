@@ -4,6 +4,8 @@ export type UserRole = "client" | "coach";
 
 export type CurrentUser = {
   id: number;
+  /** Immutable public code (usr_…) others use to find or invite this user. */
+  public_code?: string;
   email: string;
   first_name: string;
   last_name: string;
